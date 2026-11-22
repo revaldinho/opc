@@ -21,7 +21,8 @@ from 0x01000 up are sent; the ROM part is the loader's. The steps:
 Options:
   --port P        serial port (default /dev/ttyUSB1, the Tang Nano 20K's UART)
   --baud B        default 115200
-  --ram-aw N      the system's RAM is 2**N words (default 14, the Tang Nano 20K's): an image that
+  --ram-aw N      the system's RAM is 2**N words (default 20: the Tang Nano 20K's SDRAM system; 14
+                  for its block RAM system, built with BRAM=1): an image that
                   doesn't fit between 0x01000 and the RAM's end is refused, as the RAM repeats
                   through the address space
   --no-reset      no break: the loader must already be at its prompt
@@ -75,7 +76,7 @@ def main():
     args = sys.argv[1:]
     if not args or args[0].startswith('-'):
         sys.exit(__doc__)
-    opt = {'--port': '/dev/ttyUSB1', '--baud': '115200', '--ram-aw': '14', '--stdin': None, '--expect': None, '--out': None,
+    opt = {'--port': '/dev/ttyUSB1', '--baud': '115200', '--ram-aw': '20', '--stdin': None, '--expect': None, '--out': None,
            '--idle': '3', '--timeout': '600'}
     flags = set()
     hexf, rest = args[0], args[1:]

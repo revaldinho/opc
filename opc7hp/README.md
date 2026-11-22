@@ -10,7 +10,7 @@ the claude-tests and bcpltests) and on the BCPL tools in `../bcpl`.
 | Directory | Contents |
 |---|---|
 | `cpu/` | `opc7hpcpu.v`, the pipelined CPU; `opc7hcpu.v`, the reference Harvard OPC7 that runs one instruction at a time; the testbench and the checks (`make` there: traces against the emulator, STORE/OUT against opc7cpu.v, directed hazard tests, random interrupts, random memory waits) |
-| `system/` | the FPGA system: CPU, boot ROM with the UART boot loader, RAM, UART, GPIO (`opc7hsys.v`); `sysrun.sh` builds a BCPL program for it and runs it in simulation; `sysload.py` sends one to the board and `sysboard.sh` runs a set there |
+| `system/` | the FPGA system: CPU, boot ROM with the UART boot loader, RAM in SDRAM (`sdram_ctrl.v`, simulated with `sdram_model.v`) or block RAM, UART, GPIO (`opc7hsys.v`); `sysrun.sh` builds a BCPL program for it and runs it in simulation; `sysload.py` sends one to the board and `sysboard.sh` runs a set there |
 | `software/` | BCPL software for the system |
 | `synthesis/` | resource and Fmax figures for each board (`tangnano20k/`, `ulx3s/`) and the system bitstream build |
 | `doc/` | the system summary page |

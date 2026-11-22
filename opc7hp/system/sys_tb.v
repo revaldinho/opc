@@ -8,16 +8,25 @@
 // again from the RAM it left (not from the image), with uart.in sent again from its start.
 // +break_at=N holds the RX line low for 30 bit times from cycle N (after any byte being sent), a break,
 // which resets the system into the boot loader; then uart.in is sent again from its start.
-`timescale 1ns / 1ns
+// With SDRAM 1 (iverilog -P sys_tb.SDRAM=1) the RAM is the SDRAM, through sdram_ctrl.v, with the model
+// sdram_model.v (its clock delayed 8 ns, as on the Tang Nano 20K), loaded from ram.hex at the start.
+`timescale 1ns / 1ps
 module sys_tb;
-  parameter DIV = 8;
+  parameter DIV = 8, SDRAM = 0;
   reg clk = 0, rst_n = 0;
   wire tx, halted;
   reg  rx = 1'b1;
   wire [31:0] gpio_out, gpio_oe;
-  opc7hsys #(.RAM_AW(20), .UART_DIV(DIV)) sys(.clk(clk), .rst_n(rst_n), .uart_rx(rx), .uart_tx(tx),
-                                              .gpio_in(32'h12345678), .gpio_out(gpio_out), .gpio_oe(gpio_oe), .halted(halted));
-  always #10 clk = !clk;
+  wire sclk, scke, scs_n, sras_n, scas_n, swe_n;
+  wire [10:0] saddr; wire [1:0] sba; wire [3:0] sdqm; wire [31:0] sdq;
+  opc7hsys #(.RAM_AW(20), .UART_DIV(DIV), .SDRAM(SDRAM)) sys(.clk(clk), .rst_n(rst_n), .uart_rx(rx), .uart_tx(tx),
+    .gpio_in(32'h12345678), .gpio_out(gpio_out), .gpio_oe(gpio_oe), .halted(halted),
+    .sdram_clk(sclk), .sdram_cke(scke), .sdram_cs_n(scs_n), .sdram_ras_n(sras_n), .sdram_cas_n(scas_n),
+    .sdram_we_n(swe_n), .sdram_addr(saddr), .sdram_ba(sba), .sdram_dqm(sdqm), .sdram_dq(sdq));
+  sdram_model #(.T_CLK(8.0)) sdram(.clk(sclk), .cke(scke), .cs_n(scs_n), .ras_n(sras_n), .cas_n(scas_n), .we_n(swe_n),
+    .addr(saddr), .ba(sba), .dqm(sdqm), .dq(sdq));
+  initial if (SDRAM) begin #1 $readmemh("ram.hex", sdram.mem); end
+  always #9.259 clk = !clk;                     // 54 MHz, as on the Tang Nano
   integer cycles = 0, maxcycles = 200000000, out_f, in_f, ch, nchars = 0, halt_cycle = -1, resets = 0;
   initial begin
     if (!$value$plusargs("maxcycles=%d", maxcycles)) maxcycles = 200000000;
