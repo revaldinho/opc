@@ -159,7 +159,7 @@ ul.plain { margin: 0; padding-left: 18px; display: grid; gap: 6px; max-width: 68
       <ul class="plain">
         <li><b>On the board:</b> hello and echo (13 Nov, before the loader); then through the loader, 37 of 48 programs, including apfel, des, fft16 and randtest. Loading takes about 5 s.</li>
         <li><b>Memory-limited:</b> the other 11 need more heap or stack than 16K words leaves with the BCPL start-up's layout (the sorts, eval, ex7, Leval and others). The SDRAM removes the limit.</li>
-        <li><b>In simulation:</b> 56 of 58 programs pass through the loader (apfel and solit2, both passing on the board, were still running); a load through records, each loader command, and a break during a run, followed by a correct second run.</li>
+        <li><b>In simulation:</b> all 58 claude-tests and bcpltests programs pass through the loader (sysall.sh), and echo with its input; a load through records, each loader command, and a break during a run, followed by a correct second run.</li>
       </ul>
     </div>
   </div>
