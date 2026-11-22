@@ -71,14 +71,14 @@ ul.plain { margin: 0; padding-left: 18px; display: grid; gap: 6px; max-width: 68
 
 <div class="wrap">
 <header>
-  <div class="part">opc7/opc7h/system &middot; boot loader and SDRAM &middot; 22 November 2026</div>
+  <div class="part">opc7/opc7h/system &middot; boot loader and SDRAM &middot; 23 November 2026</div>
   <h1>OPC7 FPGA system</h1>
   <p class="lede">A complete computer around the pipelined opc7hpcpu: boot ROM, main memory, a UART and GPIO, built for the Tang Nano 20K and, later, ECP5 boards. It runs on the Tang Nano with 1M words of main memory in its in-package SDRAM and a boot loader in ROM that takes programs over the UART; caches follow.</p>
 </header>
 
 <div class="figs">
-  <div class="fig"><b>54 MHz</b><span>system clock (PLL from 27 MHz); 81 MHz estimated Fmax</span></div>
-  <div class="fig"><b>2211</b><span>logic cells on the Tang Nano 20K (LUT4 + ALU)</span></div>
+  <div class="fig"><b>81 MHz</b><span>CPU clock (PLL from 27 MHz), the SDRAM at half that, 40.5 MHz; 86 MHz estimated Fmax</span></div>
+  <div class="fig"><b>2233</b><span>logic cells on the Tang Nano 20K (LUT4 + ALU)</span></div>
   <div class="fig"><b>1M words</b><span>main memory in SDRAM; 8 of 46 block RAMs, for the 4K-word ROM</span></div>
   <div class="fig"><b>115200</b><span>baud UART, 16-entry FIFOs each way</span></div>
 </div>
@@ -93,7 +93,7 @@ ul.plain { margin: 0; padding-left: 18px; display: grid; gap: 6px; max-width: 68
     <div class="col">
       <div class="lbl">Memory (vda)</div>
       <div class="blk"><b>Boot ROM 0x00000-0x00FFF</b><span>4K words, two read ports, so instruction and data reads never clash. Not cached. Holds the boot loader and the console routines.</span></div>
-      <div class="blk"><b>RAM 0x01000-0xFFFFF</b><span>The in-package SDRAM (64 Mbit, 32 bits wide), one word an access, about 6 cycles: the port's wait input is held meanwhile. Or 16K words of block RAM (BRAM=1).</span></div>
+      <div class="blk"><b>RAM 0x01000-0xFFFFF</b><span>The in-package SDRAM (64 Mbit, 32 bits wide), one word an access, at half the CPU's clock on a clock enable (one clock domain), about 14 CPU cycles: the port's wait input is held meanwhile. Or 16K words of block RAM (BRAM=1).</span></div>
       <div class="blk later"><b>I-cache, D-cache</b><span>Phase 4: direct mapped, at least 4K and 2K words, write-through data cache.</span></div>
     </div>
     <div class="col">
@@ -146,7 +146,7 @@ ul.plain { margin: 0; padding-left: 18px; display: grid; gap: 6px; max-width: 68
       <h3>Built</h3>
       <ul class="plain">
         <li><code>opc7hsys.v</code>: the board-independent system, with ROM, RAM (block RAM or SDRAM, sharing it between the CPU's two ports), I/O decoding, GPIO and the break reset.</li>
-        <li><code>sdram_ctrl.v</code>: the SDRAM controller (one word an access, closed page, refresh), and <code>sdram_model.v</code>, a model of the part for simulation that checks the command timing.</li>
+        <li><code>sdram_ctrl.v</code>: the SDRAM controller (one word an access, closed page, refresh; at the CPU's clock or half of it, its timing worked out from the clock), and <code>sdram_model.v</code>, a model of the part for simulation that checks the command timing.</li>
         <li><code>opc7_uart.v</code>: UART with FIFOs and a clock divider.</li>
         <li><code>tn20k_sys.v</code>: the Tang Nano top, with PLL, power-on reset, S1 reset and LEDs (LED 5 shows halted).</li>
         <li><code>opc7sys_rom.s</code>: the BCPL runtime's console routines on the UART, so programs need no change.</li>
@@ -160,8 +160,8 @@ ul.plain { margin: 0; padding-left: 18px; display: grid; gap: 6px; max-width: 68
       <h3>Checked</h3>
       <ul class="plain">
         <li><b>On the board, block RAM:</b> hello and echo (13 Nov); then through the loader, 37 of 48 programs. The other 11 need more heap or stack than 16K words leaves with the BCPL start-up's layout.</li>
-        <li><b>On the board, SDRAM:</b> the bring-up test, 2M words written and read back in every pass with no error; then 28 programs through the loader, all passing, among them eval, ex7, enig, enigma-m3, heapsort and heapqsort, which 16K words was too small for.</li>
-        <li><b>In simulation:</b> all 58 claude-tests and bcpltests programs pass through the loader (sysall.sh), and echo with its input; a load through records, each loader command, and a break during a run, followed by a correct second run. With the SDRAM model: hello, fact, writefmt, cmptest, echo, a load through records and a break, with no timing errors.</li>
+        <li><b>On the board, SDRAM:</b> the bring-up test, 2M words written and read back in every pass with no error; then at 54 MHz 28 programs through the loader, all passing, among them eval, ex7, enig, enigma-m3, heapsort and heapqsort, which 16K words was too small for. At 81 MHz with the SDRAM at 40.5 (23 Nov): the bring-up test with no error, and 30 programs, all passing.</li>
+        <li><b>In simulation:</b> all 58 claude-tests and bcpltests programs pass through the loader (sysall.sh), and echo with its input; a load through records, each loader command, and a break during a run, followed by a correct second run. With the SDRAM model: hello, fact, writefmt, cmptest, echo, a load through records and a break, with no timing errors; hello, fact, cmptest and echo also at 108 and 81 MHz with the SDRAM at half the clock.</li>
       </ul>
     </div>
   </div>
@@ -172,15 +172,15 @@ ul.plain { margin: 0; padding-left: 18px; display: grid; gap: 6px; max-width: 68
   <div class="scroll"><table>
     <thead><tr><th></th><th class="num">System</th><th class="num">CPU alone</th></tr></thead>
     <tbody>
-      <tr><td>Logic cells (LUT4 + ALU)</td><td class="num">2211</td><td class="num">1333</td></tr>
-      <tr><td>Flip-flops</td><td class="num">1029</td><td class="num">416</td></tr>
+      <tr><td>Logic cells (LUT4 + ALU)</td><td class="num">2233</td><td class="num">1333</td></tr>
+      <tr><td>Flip-flops</td><td class="num">1039</td><td class="num">416</td></tr>
       <tr><td>RAM16 (register file, UART FIFOs)</td><td class="num">20</td><td class="num">16</td></tr>
       <tr><td>Block RAM</td><td class="num">8 of 46</td><td class="num">8</td></tr>
       <tr><td>PLL</td><td class="num">1 of 2</td><td class="num">0</td></tr>
-      <tr><td>Fmax estimate</td><td class="num">81.3 MHz</td><td class="num">109.9 MHz</td></tr>
+      <tr><td>Fmax estimate</td><td class="num">86.1 MHz</td><td class="num">109.9 MHz</td></tr>
     </tbody>
   </table></div>
-  <p class="note">The system: the loader bitstream with the RAM in SDRAM, a single build with -nowidelut, nextpnr's routed estimate (the block RAM system: 1993 cells, 40 block RAMs, 87 MHz). The CPU alone: opc7hpcpu with mulstep and divstep, the 5-seed median from 13 November in its test top (4K-word RAM). Cells are counted as in results.txt.</p>
+  <p class="note">The system: the loader bitstream at 81 MHz with the RAM in SDRAM, a single build with -nowidelut, nextpnr's routed estimate (the block RAM system: 1993 cells, 40 block RAMs, 87 MHz). The CPU alone: opc7hpcpu with mulstep and divstep, the 5-seed median from 13 November in its test top (4K-word RAM). Cells are counted as in results.txt.</p>
 </section>
 
 <section>
@@ -190,7 +190,8 @@ ul.plain { margin: 0; padding-left: 18px; display: grid; gap: 6px; max-width: 68
     <li><b>One ROM for every program.</b> The boot ROM is the loader with the console routines. A program's image only gives the RAM, so one bitstream runs anything, and a program can still be built into a bitstream's RAM and started with <code>g</code>.</li>
     <li><b>Breaks through the Tang Nano's USB bridge.</b> The bridge (a BL616) doesn't pass on a real break, so sysload.py sends a zero byte at 9600 baud, which holds the line low for 0.94 ms, over 100 bit times at 115200.</li>
     <li><b>Memory layout.</b> The BCPL start-up code puts the heap at 0xFEFFF and the stack frames 4K words above the global vector, for a large memory: with the SDRAM's 1M words every program gets the layout it has in the emulator. With 16K words of block RAM, repeated through the space, they can collide.</li>
-    <li><b>SDRAM clock.</b> The SDRAM clock is the system clock inverted, from an ODDR in the pin's I/O cell. Through general routing (nextpnr can't reach the pin with dedicated clock routing) its delay moved the read data a cycle later than expected; with the ODDR the data is valid from 2.5 cycles after a READ, and the controller captures it at 3.</li>
+    <li><b>SDRAM clock.</b> The SDRAM clock is the system clock inverted, from an ODDR in the pin's I/O cell. Through general routing (nextpnr can't reach the pin with dedicated clock routing) its delay moved the read data a cycle later than expected; with the ODDR the data is valid from 37-49 ns after a READ, measured at 54 and 40.5 MHz. The capture point is set per SDRAM clock: 3 cycles at 54 MHz, 2.5 at 40.5.</li>
+    <li><b>Clock speed.</b> 108 MHz with the SDRAM at 54 was the aim, and the SDRAM side works there, but the system routes at about 85 MHz: the CPU's paths. yosys and nextpnr don't work harder for a harder target, so 81 MHz is the target for now; faster needs the CPU's critical paths shortened.</li>
     <li><b>Halt.</b> opc7hpcpu gained a <code>hlt</code> output so the system can stop the CPU at the end of a program. Without it, a finished program would return to address 0 and start again.</li>
     <li><b>Checked on the board.</b> The UART pins (69 TX, 70 RX), S1 (pin 88) and the halt LED work as constrained.</li>
   </ul>

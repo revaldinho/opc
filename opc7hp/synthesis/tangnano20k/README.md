@@ -158,3 +158,31 @@ The loader bitstream with the RAM in SDRAM (8 block RAMs, for the ROM; 81 MHz ro
 - In simulation (`SDRAM=1 ../../system/sysrun.sh`), with the SDRAM model: hello, fact, writefmt,
   cmptest and echo; hello loaded through the loader (`LOAD=1`); and a break during fact followed by a
   correct second run. The model reported no timing errors.
+
+### The SDRAM at half the CPU's clock, 23/11/2026
+
+The controller runs on the system clock with a clock enable: `RATIO` 2 puts the SDRAM at half the
+CPU's clock, in one clock domain, its timing worked out from the clock (`CLK_KHZ`). The SDRAM clock
+then comes from the ODDR as a pattern, its rising edge `SCLK_PH` half system cycles after each
+command is set (default `RATIO`: the inverted clock's phase). `MHZ` (54, 81, 94.5, 99, 108) and
+`RATIO` choose the build in `build_sys.sh` and `sdram_test/build.sh`.
+
+- The bring-up test at 108 MHz, ratio 2 (the SDRAM at 54): 107 passes over all 2M words, no errors
+  at 2.5, 3, 3.5 and 4 SDRAM cycles, errors at 2: the same window as at 54 MHz, ratio 1. It routes
+  at 153 MHz (its report printer is pipelined).
+- The system at 108 MHz, ratio 2 routes at 85 MHz, so it fails timing: that is the CPU's limit
+  (yosys and nextpnr don't work harder for a harder target: at 54 MHz it routed at 87-89 MHz).
+- So the default is now 81 MHz (27 x 3; 80 can't be made from 27 within the PLL's limits) with the
+  SDRAM at 40.5: the system routes at 86 MHz. The UART divider is 703 (115200 baud within 0.02%).
+- The window at 40.5 MHz (about 60 passes over all 2M words each): wrong at 1 and 1.5 SDRAM cycles
+  after the READ, right at 2, 2.5, 3, 3.5 and 4. So the data is valid from 37-49 ns after the READ
+  (at 54 MHz, 37-46 ns: the delay is fixed in ns). The SDRAM holds it until at least about 67 ns
+  (tOH after its next edge, with the clock delay). The capture is at 2.5 cycles (62 ns, CAP_T 5): a
+  capture at 3 (74 ns) may only work because the bus keeps its last value. The same reasoning says
+  2.5 cycles would also be the better point at 54 MHz, but with ratio 1 that needs a capture on
+  clk's falling edge, so 54 MHz keeps 3. build_sys.sh takes the capture from its table (sdram_cap)
+  and refuses a clock with no measured capture unless CAP_T is given.
+- On the board at 81 MHz (40.5 MHz SDRAM, capture 2.5): 30 programs through the loader, all passing
+  (the run was then stopped), heapqsort, eval, ex7, enig and heapsort among them.
+- In simulation at both ratios, and at 81 MHz: hello, fact, cmptest and echo, with no model errors. The 54 MHz
+  system on the board after the change: hello, fact, eval, heapsort and aes128 pass.

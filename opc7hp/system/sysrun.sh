@@ -12,13 +12,15 @@
 # after the loader's echo of the last g (the last run), is compared with <prog>.expected if there is
 # one, else with <prog>.emu.stdout. TIMEOUT seconds (default 3600) stops the simulation. SIMARGS are passed to the
 # simulation (e.g. SIMARGS=+resets=2 or +break_at=N: see sys_tb.v). With SDRAM=1 the system's RAM is the
-# SDRAM (sdram_ctrl.v, with the model sdram_model.v), in build/<prog>.sdram/.
+# SDRAM (sdram_ctrl.v, with the model sdram_model.v), in build/<prog>.sdram/; with RATIO=2 too, the CPU
+# runs at twice the SDRAM's clock (build/<prog>.sdram.r2/); MHZ (the system clock) and CAP_T (the read
+# capture, in system cycles) as in the board build: MHZ=81 RATIO=2 CAP_T=5 is the Tang Nano's default.
 p=$1; aw=${2:-20}
 d=$(cd "$(dirname "$0")" && pwd); opc=$(cd $d/../.. && pwd)   # the repository root
 for s in $d/../software $opc/opc7/claude-tests $opc/opc7/bcpltests; do [ -e $s/$p.sial ] && src=$s && break; done
 [ -n "$src" ] || { echo "no $p.sial in software, claude-tests or bcpltests"; exit 2; }
 lib=$src/bcpllib.sial; [ -e $lib ] || lib=$opc/opc7/claude-tests/bcpllib.sial
-w=$d/build/$p${LOAD:+.load}${SDRAM:+.sdram}; mkdir -p $w; cd $w   # LOAD and SDRAM runs apart: all can run at once
+w=$d/build/$p${LOAD:+.load}${SDRAM:+.sdram}${RATIO:+.r$RATIO}${MHZ:+.${MHZ}m}; mkdir -p $w; cd $w   # LOAD and SDRAM runs apart: all can run at once
 python3 $opc/bcpl/sial2opc.py --opc7 -f $src/$p.sial -f $lib -s $opc/bcpl/opc7_syslib.s -g $opc/bcpl/ext_sial.h -o > $p.tmp.s || exit 1
 cat $opc/include/opc7/macros.s $p.tmp.s $d/opc7sys_rom.s > $p.s && rm $p.tmp.s
 python3 $opc/opc7/opc7asm.py -g sparse $p.s $p.hex > $p.lst || { tail -3 $p.lst; exit 1; }
@@ -32,7 +34,7 @@ else
   printf 'g\r' > uart.in
 fi
 [ -e $src/$p.stdin ] && cat $src/$p.stdin >> uart.in
-iverilog -o sim ${SDRAM:+-P sys_tb.SDRAM=1} $d/sys_tb.v $d/opc7hsys.v $d/opc7_uart.v $d/sdram_ctrl.v $d/sdram_model.v $d/../cpu/opc7hpcpu.v || exit 1
+iverilog -o sim ${SDRAM:+-P sys_tb.SDRAM=1} ${RATIO:+-P sys_tb.RATIO=$RATIO} ${MHZ:+-P sys_tb.CLK_KHZ=$(echo "$MHZ * 1000 / 1" | bc)} ${CAP_T:+-P sys_tb.CAP_T=$CAP_T} $d/sys_tb.v $d/opc7hsys.v $d/opc7_uart.v $d/sdram_ctrl.v $d/sdram_model.v $d/../cpu/opc7hpcpu.v || exit 1
 timeout ${TIMEOUT:-3600} vvp -n sim $SIMARGS > sim.log
 tail -1 sim.log
 # the program's output: uart.out after the loader's echo of the last g (so the last run, after any

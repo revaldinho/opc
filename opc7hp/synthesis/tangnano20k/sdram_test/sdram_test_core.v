@@ -3,13 +3,16 @@
 // (8N1, DIV clocks a bit) and starts again with the next pattern. The pattern holds the word's
 // address, {a[20:0], a[10:0]}, inverted on odd passes and with the pass number in its top byte, so
 // stuck data bits, address lines and aliasing all show. Each word read is checked as captured 2, 2.5,
-// 3, 3.5 and 4 cycles after its READ (the controller's rdata_e, rdata_h, rdata, rdata_i and rdata_l
-// with CAP 3), so the report shows the window in which the data is valid. After the banner "SDRAM
+// 3, 3.5 and 4 SDRAM cycles after its READ (the controller's rdata_e, rdata_h, rdata, rdata_i and
+// rdata_l with the default CAP_T, 3 SDRAM cycles; CAP_T moves them all), so the report shows the
+// window in which the data is valid. CLK_KHZ, RATIO (the SDRAM at clk / RATIO), CAP_T and SCLK_PH
+// are the controller's (sdram_ctrl.v). After the banner "SDRAM
 // test", one line a pass, in hex:
 //   P<pass> 2<errors at 2> h<at 2.5> 3<at 3> i<at 3.5> 4<at 4> A<first bad address> G<got> X<expected>
 // (the last three for the capture at 3 cycles; A is FFFFFFFF if there were none).
 // leds (active high here): 0 pass parity, 1 an error at 2 cycles, 2 writing, 3 reading, 5 ready.
-module sdram_test_core #(parameter N_WORDS = 1 << 21, DIV = 469, INIT_CYCLES = 11000) (
+module sdram_test_core #(parameter N_WORDS = 1 << 21, DIV = 469, CLK_KHZ = 54000, RATIO = 1, CAP_T = 3 * RATIO,
+                         SCLK_PH = RATIO, INIT_US = 200) (
   input clk, input rst_n, output tx, output [5:0] leds,
   output sdram_clk, output sdram_cke, output sdram_cs_n, output sdram_ras_n, output sdram_cas_n,
   output sdram_we_n, output [10:0] sdram_addr, output [1:0] sdram_ba, output [3:0] sdram_dqm,
@@ -19,7 +22,7 @@ module sdram_test_core #(parameter N_WORDS = 1 << 21, DIV = 469, INIT_CYCLES = 1
   reg  [20:0] a = 0;
   wire [31:0] rdata, rdata_e, rdata_l, rdata_h, rdata_i;
   wire        ack, ready;
-  sdram_ctrl #(.CAP(3), .INIT_CYCLES(INIT_CYCLES)) ctrl(
+  sdram_ctrl #(.CLK_KHZ(CLK_KHZ), .RATIO(RATIO), .CAP_T(CAP_T), .SCLK_PH(SCLK_PH), .INIT_US(INIT_US)) ctrl(
     .clk(clk), .rst_n(rst_n), .req(req), .we(we), .addr(a), .wdata(pat(a, pass)), .ack(ack),
     .rdata(rdata), .rdata_e(rdata_e), .rdata_l(rdata_l), .rdata_h(rdata_h), .rdata_i(rdata_i), .ready(ready),
     .sdram_clk(sdram_clk), .sdram_cke(sdram_cke), .sdram_cs_n(sdram_cs_n), .sdram_ras_n(sdram_ras_n),
@@ -35,6 +38,7 @@ module sdram_test_core #(parameter N_WORDS = 1 << 21, DIV = 469, INIT_CYCLES = 1
   reg  [2:0]  st = W_READY;
   reg  [31:0] pass = 0, err2 = 0, errh = 0, err3 = 0, erri = 0, err4 = 0, bad_a = 32'hFFFFFFFF, bad_g = 0, bad_x = 0;
   reg         any_err = 1'b0;
+  reg  [1:0]  cmp_wait = 0;
   reg         prt = 1'b0, banner = 1'b0;       // start the printer: the banner, or a report line
   wire        prt_busy;
   wire        last = a == N_WORDS - 1;
@@ -50,8 +54,8 @@ module sdram_test_core #(parameter N_WORDS = 1 << 21, DIV = 469, INIT_CYCLES = 1
           if (last) begin a <= 0; we <= 1'b0; {err2, errh, err3, erri, err4} <= 0; bad_a <= 32'hFFFFFFFF; st <= W_READ; end
           else a <= a + 1'b1;
         end
-        W_READ: if (ack) begin req <= 1'b0; st <= W_CMP1; end
-        W_CMP1: st <= W_CMP2;                   // (rdata_i and rdata_l are captured after rdata)
+        W_READ: if (ack) begin req <= 1'b0; cmp_wait <= RATIO - 1; st <= W_CMP1; end
+        W_CMP1: if (cmp_wait == 0) st <= W_CMP2; else cmp_wait <= cmp_wait - 1'b1;  // (rdata_i, rdata_l come later)
         W_CMP2: begin                           // (!== so that x and z count in simulation)
           if (rdata_e !== pat(a, pass)) err2 <= err2 + 1'b1;
           if (rdata_h !== pat(a, pass)) errh <= errh + 1'b1;
@@ -91,7 +95,13 @@ module sdram_test_core #(parameter N_WORDS = 1 << 21, DIV = 469, INIT_CYCLES = 1
       default: {fl, fv} = {"X", bad_x};
     endcase
   end
-  wire [3:0] nib = fv >> (4 * (8 - k));         // k 1-8: digits from the top
+  // the field and digit, through registers (so that the path is short at 108 MHz): they settle in
+  // three cycles after f or k changes, and the printer waits that long before each character
+  reg  [31:0] fv_q = 0;
+  reg  [7:0]  fl_q = 0;
+  reg  [3:0]  nib = 0;
+  reg  [1:0]  settle = 0;
+  always @(posedge clk) begin fv_q <= fv; fl_q <= fl; nib <= fv_q >> (4 * (8 - k)); end   // k 1-8: digits from the top
   wire [7:0] hex = nib < 10 ? "0" + nib : "A" - 10 + nib;
   reg  [7:0] bch;
   always @(*)
@@ -101,8 +111,10 @@ module sdram_test_core #(parameter N_WORDS = 1 << 21, DIV = 469, INIT_CYCLES = 1
     endcase
   always @(posedge clk) begin
     tx_go <= 1'b0;
-    if (prt) begin busy <= 1'b1; f <= 0; k <= 0; end
-    else if (busy && !tx_busy && !tx_go) begin
+    if (settle != 0) settle <= settle - 1'b1;
+    if (prt) begin busy <= 1'b1; f <= 0; k <= 0; settle <= 3; end
+    else if (busy && !tx_busy && !tx_go && settle == 0) begin
+      settle <= 3;
       if (banner) begin
         ch <= bch; tx_go <= 1'b1;
         if (k == 11) busy <= 1'b0; else k <= k + 1'b1;
@@ -110,7 +122,7 @@ module sdram_test_core #(parameter N_WORDS = 1 << 21, DIV = 469, INIT_CYCLES = 1
         ch <= k == 0 ? 8'h0D : 8'h0A; tx_go <= 1'b1;
         if (k == 1) busy <= 1'b0; else k <= k + 1'b1;
       end else begin
-        ch <= k == 0 ? fl : k == 9 ? " " : hex; tx_go <= 1'b1;
+        ch <= k == 0 ? fl_q : k == 9 ? " " : hex; tx_go <= 1'b1;
         if (k == 9) begin k <= 0; f <= f + 1'b1; end else k <= k + 1'b1;
       end
     end

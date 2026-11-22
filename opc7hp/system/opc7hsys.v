@@ -13,7 +13,7 @@
 //   0x20-0x21  CPC-CPLINK (not yet: reads 0)
 //   0x30       cache control (no caches yet: writes ignored, reads 0)
 // The ROM, the block RAM and I/O answer in one cycle. An SDRAM access holds its port's wait input
-// (iwait, dwait) high until the word is read or written (about 6 cycles); the two ports share the SDRAM,
+// (iwait, dwait) high until the word is read or written (about 7 SDRAM cycles); the two ports share the SDRAM,
 // the data port first if both are waiting. Each port takes a request only when its wait is low, and
 // keeps its reply (and where it came from) until it takes the next, as opc7hpcpu.v needs.
 // A halt instruction stops the CPU until reset (halted); I/O and memory writes are blocked from then on.
@@ -22,8 +22,13 @@
 // boot loader in the ROM (opc7sys_loader.s), a host gets back to the loader that way, whatever the
 // program is doing. A break does not reset the SDRAM controller (only rst_n does), so the SDRAM keeps
 // being refreshed and keeps its contents.
+// Clocks: one clock, clk (CLK_KHZ). The SDRAM runs at clk / SDRAM_RATIO (1 or 2), on a clock enable
+// in the controller, so with 2 the CPU can run at twice the SDRAM's clock (added 23/11/2026).
+// SDRAM_CAP_T is the read capture in cycles of clk (sdram_ctrl.v's CAP_T): it depends on the SDRAM's
+// clock, as measured on the board (the Tang Nano 20K: 3 SDRAM cycles at 54 MHz, 2.5 at 40.5).
 module opc7hsys #(parameter RAM_AW = 14, ROM_FILE = "rom.hex", RAM_FILE = "ram.hex", UART_DIV = 469,
-                  BRK_BITS = 20, SDRAM = 0, SDRAM_INIT = 11000) (
+                  BRK_BITS = 20, SDRAM = 0, CLK_KHZ = 54000, SDRAM_RATIO = 1, SDRAM_CAP_T = 3 * SDRAM_RATIO,
+                  SDRAM_INIT_US = 200) (
   input clk, input rst_n,
   input uart_rx, output uart_tx,
   input [31:0] gpio_in, output [31:0] gpio_out, output [31:0] gpio_oe,
@@ -86,7 +91,7 @@ module opc7hsys #(parameter RAM_AW = 14, ROM_FILE = "rom.hex", RAM_FILE = "ram.h
     reg  [1:0]  g = 0;                          // the port with the SDRAM: 0 none, 1 instruction, 2 data
     wire        ack, ready;
     wire [31:0] rdata;
-    sdram_ctrl #(.INIT_CYCLES(SDRAM_INIT)) ctrl(.clk(clk), .rst_n(rst_n), .req(g != 0), .we(g == 2 && d_we),
+    sdram_ctrl #(.CLK_KHZ(CLK_KHZ), .RATIO(SDRAM_RATIO), .CAP_T(SDRAM_CAP_T), .INIT_US(SDRAM_INIT_US)) ctrl(.clk(clk), .rst_n(rst_n), .req(g != 0), .we(g == 2 && d_we),
       .addr({1'b0, g == 2 ? d_a : i_a}), .wdata(d_wd), .ack(ack), .rdata(rdata), .rdata_e(), .rdata_l(),
       .rdata_h(), .rdata_i(), .ready(ready),
       .sdram_clk(sdram_clk), .sdram_cke(sdram_cke), .sdram_cs_n(sdram_cs_n), .sdram_ras_n(sdram_ras_n),
