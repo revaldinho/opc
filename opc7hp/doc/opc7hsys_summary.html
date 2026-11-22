@@ -71,15 +71,15 @@ ul.plain { margin: 0; padding-left: 18px; display: grid; gap: 6px; max-width: 68
 
 <div class="wrap">
 <header>
-  <div class="part">opc7/opc7h/system &middot; phase 1 &middot; 11 November 2026</div>
+  <div class="part">opc7/opc7h/system &middot; phase 1 done, boot loader &middot; 22 November 2026</div>
   <h1>OPC7 FPGA system</h1>
-  <p class="lede">A complete computer around the pipelined opc7hpcpu: boot ROM, main memory, a UART and GPIO, built for the Tang Nano 20K and, later, ECP5 boards. Phase 1 uses block RAM for main memory; caches and SDRAM follow.</p>
+  <p class="lede">A complete computer around the pipelined opc7hpcpu: boot ROM, main memory, a UART and GPIO, built for the Tang Nano 20K and, later, ECP5 boards. It runs on the Tang Nano, with block RAM for main memory and a boot loader in ROM that takes programs over the UART; caches and SDRAM follow.</p>
 </header>
 
 <div class="figs">
-  <div class="fig"><b>54 MHz</b><span>system clock (PLL from 27 MHz); 83.6 MHz estimated Fmax</span></div>
-  <div class="fig"><b>1551</b><span>logic cells on the Tang Nano 20K, CPU 1192 of them</span></div>
-  <div class="fig"><b>39 / 46</b><span>block RAMs: 4K-word ROM and 16K-word RAM</span></div>
+  <div class="fig"><b>54 MHz</b><span>system clock (PLL from 27 MHz); 87 MHz estimated Fmax</span></div>
+  <div class="fig"><b>1993</b><span>logic cells on the Tang Nano 20K (LUT4 + ALU)</span></div>
+  <div class="fig"><b>40 / 46</b><span>block RAMs: 4K-word ROM and 16K-word RAM</span></div>
   <div class="fig"><b>115200</b><span>baud UART, 16-entry FIFOs each way</span></div>
 </div>
 
@@ -92,13 +92,13 @@ ul.plain { margin: 0; padding-left: 18px; display: grid; gap: 6px; max-width: 68
     </div>
     <div class="col">
       <div class="lbl">Memory (vda)</div>
-      <div class="blk"><b>Boot ROM 0x00000-0x00FFF</b><span>4K words, two read ports, so instruction and data reads never clash. Not cached.</span></div>
+      <div class="blk"><b>Boot ROM 0x00000-0x00FFF</b><span>4K words, two read ports, so instruction and data reads never clash. Not cached. Holds the boot loader and the console routines.</span></div>
       <div class="blk"><b>RAM from 0x01000</b><span>Phase 1: 16K words of block RAM on the Tang Nano, repeated through the address space.</span></div>
       <div class="blk later"><b>I-cache, D-cache, SDRAM</b><span>Phase 2-3: direct mapped, at least 4K and 2K words, write-through data cache.</span></div>
     </div>
     <div class="col">
       <div class="lbl">I/O (vio)</div>
-      <div class="blk"><b>UART 0x00-0x01</b><span>RX and TX, no handshaking.</span></div>
+      <div class="blk"><b>UART 0x00-0x01</b><span>RX and TX, no handshaking. A break on RX (20 bit times low) resets the system into the loader.</span></div>
       <div class="blk"><b>GPIO 0x10-0x12</b><span>32 bits: input, output, direction.</span></div>
       <div class="blk later"><b>CPC-CPLINK 0x20-0x21</b><span>Byte link to an Amstrad CPC as terminal.</span></div>
       <div class="blk later"><b>Cache control 0x30</b><span>Instruction cache invalidate.</span></div>
@@ -128,35 +128,38 @@ ul.plain { margin: 0; padding-left: 18px; display: grid; gap: 6px; max-width: 68
   <div class="scroll"><table>
     <thead><tr><th>Phase</th><th>Contents</th><th>Status</th></tr></thead>
     <tbody>
-      <tr><td>1</td><td>CPU, dual-port boot ROM, block RAM main memory, UART, GPIO, I/O decoding. Simulation, then Tang Nano 20K.</td><td><span class="pill next">board run Friday</span></td></tr>
-      <tr><td>2</td><td>Instruction and data caches, tested against a slow-memory model with random delays.</td><td><span class="pill plan">planned</span></td></tr>
-      <tr><td>3</td><td>SDRAM controllers: Tang Nano 20K (64 Mbit in package), ULX3S and Colorlight i9 (ECP5).</td><td><span class="pill plan">planned</span></td></tr>
-      <tr><td>4</td><td>UART boot loader in ROM, then the CPC-CPLINK interface.</td><td><span class="pill plan">planned</span></td></tr>
+      <tr><td>1</td><td>CPU, dual-port boot ROM, block RAM main memory, UART, GPIO, I/O decoding. Simulation, then Tang Nano 20K.</td><td><span class="pill done">done 13 Nov</span></td></tr>
+      <tr><td>2</td><td>UART boot loader in ROM, host loader and test runner.</td><td><span class="pill done">done 22 Nov</span></td></tr>
+      <tr><td>3</td><td>Instruction and data caches, tested against a slow-memory model with random delays.</td><td><span class="pill next">next</span></td></tr>
+      <tr><td>4</td><td>SDRAM controllers: Tang Nano 20K (64 Mbit in package), ULX3S and Colorlight i9 (ECP5).</td><td><span class="pill plan">planned</span></td></tr>
       <tr><td>5</td><td>SD card loading, PS/2 keyboard, HDMI frame buffer, other cache designs.</td><td><span class="pill plan">later</span></td></tr>
+      <tr><td>6</td><td>The CPC-CPLINK interface (a link to an Amstrad CPC as terminal).</td><td><span class="pill plan">last</span></td></tr>
     </tbody>
   </table></div>
 </section>
 
 <section>
-  <h2>Phase 1 so far</h2>
+  <h2>Status</h2>
   <div class="pair">
     <div>
       <h3>Built</h3>
       <ul class="plain">
-        <li><code>opc7hsys.v</code>: the board-independent system, with ROM, RAM, I/O decoding and GPIO.</li>
+        <li><code>opc7hsys.v</code>: the board-independent system, with ROM, RAM, I/O decoding, GPIO and the break reset.</li>
         <li><code>opc7_uart.v</code>: UART with FIFOs and a clock divider.</li>
-        <li><code>tn20k_sys.v</code>: the Tang Nano top, with PLL, power-on reset and LEDs (LED 5 shows halted).</li>
-        <li><code>opc7sys_rom.s</code>: the BCPL runtime's console routines rewritten to use the UART, so programs need no change.</li>
-        <li><code>sysrun.sh</code>: builds a BCPL program for the system, simulates it, and compares the UART output with the expected text.</li>
-        <li><code>tn20k_build.sh</code>: makes a Tang Nano bitstream for a program.</li>
+        <li><code>tn20k_sys.v</code>: the Tang Nano top, with PLL, power-on reset, S1 reset and LEDs (LED 5 shows halted).</li>
+        <li><code>opc7sys_rom.s</code>: the BCPL runtime's console routines on the UART, so programs need no change.</li>
+        <li><code>opc7sys_loader.s</code>: the boot loader. Hex records with checksums, and commands to run, read, zero and sum memory. Every character is echoed, so it works from a terminal too.</li>
+        <li><code>sysload.py</code>: sends a program to the board (zero the RAM, records, check the sum, run) and shows or checks its output. <code>sysboard.sh</code> runs a list of programs that way.</li>
+        <li><code>sysrun.sh</code>, <code>sysall.sh</code>: build programs for the system and simulate them, through the loader (<code>LOAD=1</code>: loaded through its records).</li>
+        <li><code>build_sys.sh</code>: the Tang Nano bitstream, the loader alone or with a program in RAM.</li>
       </ul>
     </div>
     <div>
       <h3>Checked</h3>
       <ul class="plain">
-        <li><b>hello</b> runs on the whole system in simulation: ROM, RAM and UART, with output matching the emulator.</li>
-        <li>All 60 claude-tests and bcpltests programs are being run through the system simulation. A simulation-only fix (RAM cleared to zero, as in block RAM) is being rechecked on the programs it affected.</li>
-        <li>The Tang Nano bitstream for hello builds and meets timing at 54 MHz.</li>
+        <li><b>On the board:</b> hello and echo (13 Nov, before the loader); then through the loader, 37 of 48 programs, including apfel, des, fft16 and randtest. Loading takes about 5 s.</li>
+        <li><b>Memory-limited:</b> the other 11 need more heap or stack than 16K words leaves with the BCPL start-up's layout (the sorts, eval, ex7, Leval and others). The SDRAM removes the limit.</li>
+        <li><b>In simulation:</b> 56 of 58 programs pass through the loader (apfel and solit2, both passing on the board, were still running); a load through records, each loader command, and a break during a run, followed by a correct second run.</li>
       </ul>
     </div>
   </div>
@@ -167,24 +170,26 @@ ul.plain { margin: 0; padding-left: 18px; display: grid; gap: 6px; max-width: 68
   <div class="scroll"><table>
     <thead><tr><th></th><th class="num">System</th><th class="num">CPU alone</th></tr></thead>
     <tbody>
-      <tr><td>Logic cells (LUT4 + ALU)</td><td class="num">1551</td><td class="num">1192</td></tr>
-      <tr><td>Flip-flops</td><td class="num">587</td><td class="num">411</td></tr>
+      <tr><td>Logic cells (LUT4 + ALU)</td><td class="num">1993</td><td class="num">1333</td></tr>
+      <tr><td>Flip-flops</td><td class="num">727</td><td class="num">416</td></tr>
       <tr><td>RAM16 (register file, UART FIFOs)</td><td class="num">20</td><td class="num">16</td></tr>
-      <tr><td>Block RAM</td><td class="num">39 of 46</td><td class="num">8</td></tr>
+      <tr><td>Block RAM</td><td class="num">40 of 46</td><td class="num">8</td></tr>
       <tr><td>PLL</td><td class="num">1 of 2</td><td class="num">0</td></tr>
-      <tr><td>Fmax estimate</td><td class="num">83.6 MHz</td><td class="num">118.4 MHz</td></tr>
+      <tr><td>Fmax estimate</td><td class="num">87.0 MHz</td><td class="num">109.9 MHz</td></tr>
     </tbody>
   </table></div>
-  <p class="note">Single build with -nowidelut, nextpnr estimates. Cells are counted as in results.txt. The CPU-alone column is its 15-seed median from 5 November, with the test top's 4K-word RAM.</p>
+  <p class="note">The system: the loader bitstream, a single build with -nowidelut, nextpnr's routed estimate. The CPU alone: opc7hpcpu with mulstep and divstep, the 5-seed median from 13 November in its test top (4K-word RAM). Cells are counted as in results.txt.</p>
 </section>
 
 <section>
   <h2>Notes</h2>
   <ul class="plain">
     <li><b>Software layout unchanged.</b> sial2opc already puts programs at 0x1000 and the runtime's MOS entry points below it, so the boot ROM covers exactly the runtime.</li>
-    <li><b>ROM per program in phase 1.</b> Each build puts the program's low 4K words in the ROM and the rest in RAM. A fixed ROM with a loader comes in phase 4.</li>
+    <li><b>One ROM for every program.</b> The boot ROM is the loader with the console routines. A program's image only gives the RAM, so one bitstream runs anything, and a program can still be built into a bitstream's RAM and started with <code>g</code>.</li>
+    <li><b>Breaks through the Tang Nano's USB bridge.</b> The bridge (a BL616) doesn't pass on a real break, so sysload.py sends a zero byte at 9600 baud, which holds the line low for 0.94 ms, over 100 bit times at 115200.</li>
+    <li><b>Memory layout.</b> The BCPL start-up code puts the heap at 0xFEFFF and the stack frames 4K words above the global vector, for a large memory. With 16K words repeated through the space they can collide; fitting them to the RAM size, or the SDRAM, will fix that.</li>
     <li><b>Halt.</b> opc7hpcpu gained a <code>hlt</code> output so the system can stop the CPU at the end of a program. Without it, a finished program would return to address 0 and start again.</li>
-    <li><b>To check on the board.</b> The UART pins (69 TX, 70 RX) and the reset buttons haven't been confirmed against the Tang Nano schematic yet.</li>
+    <li><b>Checked on the board.</b> The UART pins (69 TX, 70 RX), S1 (pin 88) and the halt LED work as constrained.</li>
   </ul>
 </section>
 </div>

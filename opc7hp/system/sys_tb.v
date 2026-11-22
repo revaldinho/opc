@@ -6,6 +6,8 @@
 // character times after the CPU halts with the TX FIFO empty, or after +maxcycles (default 200M).
 // +resets=N then resets the system N more times, as the Tang Nano's button does, and runs the program
 // again from the RAM it left (not from the image), with uart.in sent again from its start.
+// +break_at=N holds the RX line low for 30 bit times from cycle N (after any byte being sent), a break,
+// which resets the system into the boot loader; then uart.in is sent again from its start.
 `timescale 1ns / 1ns
 module sys_tb;
   parameter DIV = 8;
@@ -48,17 +50,32 @@ module sys_tb;
     for (t = 0; t < 8; t = t + 1) begin rx = v[t]; repeat (DIV) @(posedge clk); end
     rx = 1'b1; repeat (DIV) @(posedge clk);
   end endtask
+  reg brk_now = 1'b0, sending = 1'b0;
+  integer break_at = -1;
   initial if (in_f != 0) forever begin
-    wait (rst_n);
+    wait (rst_n && !brk_now);
     ch = $rewind(in_f);
     ch = $fgetc(in_f);
-    while (ch >= 0 && rst_n) begin
-      wait (sys.uart.rx_empty && !halted);
-      repeat (2 * DIV) @(posedge clk);
-      send(ch[7:0]);
-      ch = $fgetc(in_f);
+    while (ch >= 0 && rst_n && !brk_now) begin
+      wait ((sys.uart.rx_empty && !halted) || brk_now);
+      if (!brk_now) begin
+        repeat (2 * DIV) @(posedge clk);
+        sending = 1'b1; send(ch[7:0]); sending = 1'b0;
+        ch = $fgetc(in_f);
+      end
     end
-    wait (!rst_n);
+    wait (!rst_n || brk_now);
+    wait (rst_n && !brk_now);
+  end
+  initial if ($value$plusargs("break_at=%d", break_at)) begin
+    wait (cycles >= break_at);
+    brk_now = 1'b1;
+    wait (!sending);
+    rx = 1'b0; repeat (30 * DIV) @(posedge clk); rx = 1'b1;
+    repeat (4 * DIV) @(posedge clk);
+    $display("sys_tb: break at cycle %0d", break_at);
+    halt_cycle = -1;
+    brk_now = 1'b0;
   end
   // the end
   always @(posedge clk) begin

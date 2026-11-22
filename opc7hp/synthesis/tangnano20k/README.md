@@ -6,12 +6,42 @@ The OPC7 system (`../../system`) on the Sipeed Tang Nano 20K (Gowin GW2AR-LV18QN
 |---|---|
 | `tn20k_sys.v`, `tn20k_sys.cst` | system top level and its pins: 54 MHz from the PLL, 16K words of RAM, UART on the USB serial bridge at 115200 baud, button S1 as reset, LED5 lit when the CPU halts |
 | `tn20k_pll.v` | the 27 to 54 MHz PLL |
-| `build_sys.sh prog` | bitstream for a program: `build/<prog>/tn20k_sys.fs` (run `../../system/sysrun.sh prog` first) |
+| `build_sys.sh loader` | the bitstream to keep on the board: the boot loader in ROM, RAM empty (`build/loader/tn20k_sys.fs`) |
+| `build_sys.sh prog` | the same with a program already in RAM: `build/<prog>/tn20k_sys.fs` (run `../../system/sysrun.sh prog` first) |
 | `tangnano20k.cst` | pins for the CPU-only test tops in `../tops` (the `../Makefile` figures) |
 | `results.txt` | resource and Fmax figures from `../Makefile` |
 
 The UART pins (69 FPGA TX, 70 FPGA RX) and button S1 (pin 88) follow Sipeed's examples and were
 checked on a board on 13/11/2026 (see Results below).
+
+## The boot loader
+
+Since 22/11/2026 the boot ROM holds a loader (`../../system/opc7sys_loader.s`), so one bitstream runs
+any program: build and load it once,
+
+    ./build_sys.sh loader
+    openFPGALoader -b tangnano20k build/loader/tn20k_sys.fs      # add -f to keep it in flash
+
+then send programs from the host with `../../system/sysload.py`, which resets the board into the
+loader, zeroes the RAM, sends the image as checked records, runs it and shows its output:
+
+    ../../system/sysrun.sh fact                                  # builds (and simulates) the image
+    ../../system/sysload.py ../../system/build/fact/fact.hex     # about 5 s to load, then the output
+
+`--stdin file` sends a program its input, `--expect file` checks its output (PASS or FAIL), and
+`--terminal` hands over to an interactive terminal after the start. `../../system/sysboard.sh`
+runs a list of programs (or every one sysrun.sh has built) that way and checks each one.
+
+At the loader's `> ` prompt in a terminal (115200 baud), `?` lists its commands: `g [addr]` runs a
+program (from 0x01000), `r addr [n]` reads memory, `z addr n` zeroes it, `c addr n` sums it, and
+`:` lines are records. S1 resets into the loader at any time. So does a break on the UART line, but
+the board's USB bridge (a BL616) doesn't pass on real breaks: sysload.py makes one by sending a zero
+byte at 9600 baud, which holds the line low for 0.94 ms.
+
+The RAM is 16K words, repeated through the address space, and the BCPL start-up code places the
+heap (from 0xFEFFF down) and the stack frames (from the global vector + 0x1000 up) for a much larger
+memory, so programs that need much heap or stack fail here (see Results). The SDRAM (phase 3 of the
+system) will remove that limit.
 
 ## First hardware test: hello and echo
 
@@ -34,7 +64,9 @@ openFPGALoader's udev rules are already installed. In a VM, connect the board's 
        openFPGALoader -b tangnano20k build/hello/tn20k_sys.fs
 
    The program runs at once, probably before the terminal sees it, so press S1: each press prints
-   `Hello World!` again, and LED5 lights when it has finished.
+   `Hello World!` again, and LED5 lights when it has finished. (With the boot loader, since
+   22/11/2026, the bitstream starts at the loader's prompt instead: type `g` to run the program,
+   and S1 returns to the prompt.)
 4. Load `build/echo/tn20k_sys.fs` the same way and press S1: it prints a banner and echoes what you
    type, with Return as a new line, until you type `.`; then it prints `Bye` and LED5 lights.
 
@@ -69,3 +101,20 @@ Notes:
 - Two programs reading the port at once (a terminal and a logger) each get some of the bytes.
 - Typing in minicom gave no echo, though the same characters sent by a script were echoed, so
   python3 -m serial.tools.miniterm (step 2) is the terminal to use.
+
+### The boot loader, 22/11/2026
+
+The loader bitstream (`build_sys.sh loader`, 87 MHz routed against 54 MHz) on the same board, programs
+sent by sysload.py and checked against the emulator's output by sysboard.sh:
+
+- Loading: about 5.5 s for hello's 3175 words (records of 32 words, each echoed and acknowledged,
+  then the sum of the whole range checked); a run again, by the zero byte at 9600 baud, needs no S1.
+- 37 of the 48 programs tried pass, among them apfel, des, epr163, fft16, mrsort, randtest and echo
+  (its input sent through the loader).
+- The other 11 need more memory than 16K words gives them with the BCPL start-up's layout: eval, ex7,
+  enig, enigma-m3, hornsat, Leval and the sorts heapsort, heapqsort, mrsort2, nqsort and pesort.
+  They print nothing, stop early, or start again when their stack frames run into the ROM or the
+  heap lands on them. In simulation, with 1M words, all of them pass.
+- aes128, aes256 and reedsolomon failed at first, reading words they never set (in aes, a vector
+  left by the previous program turned tracing on): sysload.py now zeroes all of the RAM before
+  loading, and all three pass.

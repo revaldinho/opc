@@ -12,7 +12,12 @@
 //   0x30       cache control (no caches yet: writes ignored, reads 0)
 // Both ports answer in one cycle, so iwait and dwait are low. A halt instruction stops the CPU until
 // reset (halted); I/O and memory writes are blocked from then on.
-module opc7hsys #(parameter RAM_AW = 14, ROM_FILE = "rom.hex", RAM_FILE = "ram.hex", UART_DIV = 469) (
+// Reset is rst_n, or a break on the UART's RX line: held low for BRK_BITS bit times (a character is at
+// most 9 low bits), it resets the system until the line goes high again (added 22/11/2026). With the
+// boot loader in the ROM (opc7sys_loader.s), a host gets back to the loader that way, whatever the
+// program is doing.
+module opc7hsys #(parameter RAM_AW = 14, ROM_FILE = "rom.hex", RAM_FILE = "ram.hex", UART_DIV = 469,
+                  BRK_BITS = 20) (
   input clk, input rst_n,
   input uart_rx, output uart_tx,
   input [31:0] gpio_in, output [31:0] gpio_out, output [31:0] gpio_oe,
@@ -22,10 +27,24 @@ module opc7hsys #(parameter RAM_AW = 14, ROM_FILE = "rom.hex", RAM_FILE = "ram.h
   wire        rnw, vda, vio, ird, hlt;
   reg         halted_q = 1'b0;
   assign halted = halted_q;
-  always @(posedge clk)
-    if (!rst_n) halted_q <= 1'b0; else if (hlt) halted_q <= 1'b1;
 
-  opc7hpcpu cpu(.idin(idin), .din(din), .clk(clk), .reset_b(rst_n), .int_b(2'b11), .clken(!halted_q),
+  // a break on the RX line resets the system: rst_i_n is the reset used everywhere below
+  localparam  BRK_CYCLES = BRK_BITS * UART_DIV, BW = $clog2(BRK_CYCLES + 1);
+  reg  [1:0]    rx_s = 2'b11;
+  reg  [BW-1:0] brk_cnt = 0;
+  reg           brk = 1'b0;
+  always @(posedge clk) begin
+    rx_s <= {rx_s[0], uart_rx};
+    if (rx_s[1]) {brk_cnt, brk} <= 0;
+    else if (brk_cnt == BRK_CYCLES) brk <= 1'b1;
+    else brk_cnt <= brk_cnt + 1'b1;
+  end
+  wire        rst_i_n = rst_n && !brk;
+
+  always @(posedge clk)
+    if (!rst_i_n) halted_q <= 1'b0; else if (hlt) halted_q <= 1'b1;
+
+  opc7hpcpu cpu(.idin(idin), .din(din), .clk(clk), .reset_b(rst_i_n), .int_b(2'b11), .clken(!halted_q),
                 .iwait(1'b0), .dwait(1'b0), .vda(vda), .vio(vio), .dout(dout), .address(address), .rnw(rnw),
                 .iaddr(iaddr), .ird(ird), .hlt(hlt));
 
@@ -57,13 +76,13 @@ module opc7hsys #(parameter RAM_AW = 14, ROM_FILE = "rom.hex", RAM_FILE = "ram.h
   wire        io_rd = io && rnw, io_wr = io && !rnw;
   wire [3:0]  dev   = address[7:4];
   wire [31:0] uart_rdata;
-  opc7_uart #(.DIV(UART_DIV)) uart(.clk(clk), .rst(!rst_n), .rd(io_rd && dev == 4'h0), .wr(io_wr && dev == 4'h0),
+  opc7_uart #(.DIV(UART_DIV)) uart(.clk(clk), .rst(!rst_i_n), .rd(io_rd && dev == 4'h0), .wr(io_wr && dev == 4'h0),
                                    .a(address[0]), .wdata(dout[7:0]), .rdata(uart_rdata), .rx(uart_rx), .tx(uart_tx));
   reg  [31:0] gpio_o = 0, gpio_d = 0, gpio_s0 = 0, gpio_s1 = 0;
   assign {gpio_out, gpio_oe} = {gpio_o, gpio_d};
   always @(posedge clk) begin
     {gpio_s1, gpio_s0} <= {gpio_s0, gpio_in};    // synchroniser
-    if (!rst_n) {gpio_o, gpio_d} <= 0;
+    if (!rst_i_n) {gpio_o, gpio_d} <= 0;
     else if (io_wr && dev == 4'h1) begin
       if (address[1:0] == 2'd1) gpio_o <= dout;
       if (address[1:0] == 2'd2) gpio_d <= dout;
