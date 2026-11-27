@@ -63,8 +63,12 @@ bcpllib.sial : bcpllib.b
 	cintsys -c bcpl2sial ../../bcpl/bcpllib.b to bcpllib.sial
 
 
-%.s : %.sial ${ARCH}_rom.s ext_sial.h ${ARCH}_syslib.s bcpllib.sial ../../bcpl/sial2opc.py ../../include/${ARCH}/macros.s
-	python3 ../../bcpl/sial2opc.py --${ARCH} -f $*.sial -f bcpllib.sial -s ../../bcpl/${ARCH}_syslib.s -g ../../bcpl/ext_sial.h ${OPT}  > $*.tmp.s
+# The syslib: OPC7's is the common part and a platform's (PLATFORM, default tube: opc7_plat_tube.s)
+PLATFORM ?= tube
+SYSLIBS = $(if $(filter opc7,${ARCH}),opc7_syslib.s opc7_plat_${PLATFORM}.s,${ARCH}_syslib.s)
+
+%.s : %.sial ${ARCH}_rom.s ext_sial.h ${SYSLIBS} bcpllib.sial ../../bcpl/sial2opc.py ../../include/${ARCH}/macros.s
+	python3 ../../bcpl/sial2opc.py --${ARCH} -f $*.sial -f bcpllib.sial $(addprefix -s ../../bcpl/,${SYSLIBS}) -g ../../bcpl/ext_sial.h ${OPT}  > $*.tmp.s
 	cat ../../include/${ARCH}/macros.s $*.tmp.s ../../bcpl/${ARCH}_rom.s > $*.s
 	rm $*.tmp.s
 

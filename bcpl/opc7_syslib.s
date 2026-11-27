@@ -1,7 +1,17 @@
 
-        # BBC Tube Environment
-__osword_pblk:
-        WORD    0x00, 0x00           # Reserve 8 bytes for OSWORD calls
+        # opc7_syslib.s - the OPC7 syslib: sys() and the runtime routines that sial2opc.py's code and
+        # bcplcgopc7.b's call. What depends on the platform is in a second file, given to sial2opc.py
+        # after this one (-s opc7_syslib.s -s opc7_plat_<platform>.s): opc7_plat_tube.s for the BBC Tube
+        # (PiTubeDirect) and the emulator, with opc7_rom.s; the OPC7 system has its own. It defines:
+        #
+        #   __plat_wrch     write the character in r1
+        #   __plat_rdch     read a character into r1, waiting for one
+        #   __plat_cputime  r1 := milliseconds since some start (sys(Sys_cputime); Sys_delay waits on it)
+        #   __plat_id       r1 := the platform's number (sys(Sys_platform))
+        #
+        # Each is called with JSR (link r13) and returns with RTS. __plat_wrch may change r1, r2, r12
+        # and the flags; the others r2, r3, r12 and the flags. Everything else is kept.
+        # (Split from the Tube's syslib 27/11/2026.)
         #
         # Standard global variables (see libhdr.h) offset from the global pointer
         #
@@ -958,14 +968,14 @@ __sys_regargs:
 __sysr_wrch:
         PUSH    (r13)
         mov     r1,r2
-        JSR     (oswrch)
+        JSR     (__plat_wrch)
         POP     (r13)
         ld      r11,r11
         RTS     ()
 __sysr_rdch:
         PUSH    (r13)
-        PUSH    (r12)                   # tuberom osrdch implementation uses r12 as a temp
-        JSR     (osrdch)
+        PUSH    (r12)                   # __plat_rdch may change r12
+        JSR     (__plat_rdch)
         POP     (r12)
         POP     (r13)
         ld      r11,r11
@@ -1032,7 +1042,7 @@ __sys_wrch:
         PUSH    (r2)
         ld      r4,r3,4                 # the character
         mov     r1,r4
-        JSR     (oswrch)
+        JSR     (__plat_wrch)
         mov     r1,r4
         POP     (r2)
         POP     (r13)
@@ -1040,9 +1050,9 @@ __sys_wrch:
 
 __sys_rdch:
         PUSH    (r13)
-        PUSH    (r12)   # tuberom osrdch implementatio uses r12 as a temp
+        PUSH    (r12)   # __plat_rdch may change r12
         PUSH    (r2)
-        JSR     (osrdch)
+        JSR     (__plat_rdch)
         POP     (r2)
         POP     (r12)
         POP     (r13)
@@ -1134,7 +1144,7 @@ __Sys_putsysval:
         # ------------------------------------------------------------
         # Sys_platform()
         #
-        # Return ID number of platform after query to OSBYTE
+        # Return the platform's number (__plat_id)
         #
         # sys( Sys_platform )
         #
@@ -1144,38 +1154,17 @@ __Sys_putsysval:
         # Exit:
         #       r1  - platformid
         #       all other registers preserved
-        #
-        # On return from OSBYTE on a BBC system,  R2=host/OS type:
-        #    0 Electron                   8 UNIX or UNIX-type system
-        #    1 BBC                        9 6809/6309 system with "dir/file.ext"
-        #    2 BBC B+                    17 6809/6309 system with "dir.file/ext"
-        #    3 Master 128
-        #    4 Master ET                 28 Commodore 64/128
-        #    5 Master Compact            29 Texas Instruments calculator
-        #    6 Arthur or RISC OS         30 Amstrad CPC
-        #    7 Springboard               31 Sinclair ZX Spectrum
-        #    32+ IBM PC-type system (DOS, Windows, etc.)
-        #
-        # ... but on a non-BBC system the returned value in R2 is unchanged
-        #
-        # Need to add 32 to each of these to avoid already allocated BCPL
-        # platform IDs
         # ------------------------------------------------------------
 __Sys_platform:
         PUSH    (r13)
-        PUSH    (r12)             # OSBYTE trashes r12
+        PUSH    (r12)
         PUSH    (r3)
         PUSH    (r2)
-        mov     r1, r0            # OSBYTE call 0
-        mov     r2, r0, 0x00FF    # Dummy value in R2
-        JSR     (OSBYTE)          # 
-        mov     r1, r2            # transfer return value into r1
-        cmp     r1, r0, 0x00FF    # is it the dummy value taken in ?
-        nz.add  r1, r0, 0x0020    # if not then add 32 to get the BCPL ID
+        JSR     (__plat_id)
         POP     (r2)              # restore original r2 = Accumulator B
         POP     (r3)              # restore original r3 = Accumulator C
         POP     (r12)             # restore r12
-        POP     (r13)             # restore return address        
+        POP     (r13)             # restore return address
         RTS     ()                # return via sys function
         # ------------------------------------------------------------
         # Sys_cputime()
@@ -1193,23 +1182,14 @@ __Sys_platform:
         # ------------------------------------------------------------
 __Sys_cputime:
         PUSH    (r13)
-        PUSH    (r12)             # OSWORD trashes r12
+        PUSH    (r12)
         PUSH    (r3)
         PUSH    (r2)
-        mov     r1, r0, 1         # OSWORD call 1 = GETTIME
-        lmov    r2, __osword_pblk # r2 points at memory for return data
-        JSR     (OSWORD)          # get time in first word of __osword_pblk in 100ths of s
-        lld     r1, __osword_pblk # get value in r1
-        CLC     ()
-        rol     r1,r1             # multiply by 10 to get 1000ths
-        rol     r2,r1
-        rol     r2,r2        
-        add     r1,r2 
-        pl.add  r1,r0,1           # Round up R1 if remainder >=5
+        JSR     (__plat_cputime)
         POP     (r2)              # restore original r2 = Accumulator B
         POP     (r3)              # restore original r3 = Accumulator C
         POP     (r12)             # restore r12
-        POP     (r13)             # restore return address        
+        POP     (r13)             # restore return address
         RTS     ()                # return via sys function
         # ------------------------------------------------------------
         # Sys_delay()
@@ -1318,7 +1298,7 @@ __Sys_sawrch:
         PUSH    (r13)
         PUSH    (r2)
         mov     r1,r4
-        JSR     (oswrch)
+        JSR     (__plat_wrch)
         mov     r1,r4
         POP     (r2)
         POP     (r13)
@@ -1338,9 +1318,9 @@ __Sys_sawrch:
 __Sys_rdch:
 __Sys_sardch:
         PUSH    (r13)
-        PUSH    (r12)   # tuberom osrdch implementatio uses r12 as a temp
+        PUSH    (r12)   # __plat_rdch may change r12
         PUSH    (r2)
-        JSR     (osrdch)
+        JSR     (__plat_rdch)
         POP     (r2)
         POP     (r12)
         POP     (r13)

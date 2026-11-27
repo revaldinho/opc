@@ -40,7 +40,8 @@ OPTIONAL SWITCHES ::
 
   -s --syslib   <filename>  Specify the syslib file which implements the sys() function
                             and other OPC specific calls, written in OPC assembler
-                            already.
+                            already. May be used more than once (for OPC7, opc7_syslib.s
+                            then a platform's file): they are included in that order.
 
   -g --sialhdr  <filename>  Specify the path to the sial.h header file contained in the
                             BCPL distribution. By default the program will look for the
@@ -1049,7 +1050,7 @@ if __name__ == "__main__" :
     if bcplhdrs and os.path.exists(os.path.join(bcplhdrs,'sial.h')):
         sialhdr = os.path.join(bcplhdrs,'sial.h')
 
-    syslib = ""
+    syslibs = []
     asmfiles = []
     optimize = False
     noheader = False
@@ -1072,7 +1073,7 @@ if __name__ == "__main__" :
         elif ( opt in ("-g", "--sialhdr")):
             sialhdr = arg
         elif ( opt in ("-s", "--syslib")):
-            syslib = arg
+            syslibs.append(arg)
         elif ( opt in ("-a", "--asm")):
             asmfiles.append(arg)
         elif ( opt in ("-n", "--noheader")):
@@ -1090,7 +1091,7 @@ if __name__ == "__main__" :
 
     if (len(filename) == 0 and len(asmfiles) == 0) or sialhdr=="":
         showUsageAndExit()        
-    for f in filename + [sialhdr] + [syslib] + asmfiles :
+    for f in filename + [sialhdr] + syslibs + asmfiles :
         if ( f and not os.path.exists(f) ):
             print("Error - cannot open file %s" %f )
             sys.exit(1)
@@ -1124,7 +1125,7 @@ if __name__ == "__main__" :
                     global_vector[int(m.group(1))] = m.group(2)
                     gv_hightide = max(gv_hightide, int(m.group(1)))
     ## Include the syslib assember verbatim in the output
-    if syslib != "":
+    for syslib in syslibs:
         process_syslib(syslib)
 
     ## Stick the global vector on the end to follow all assembled code
