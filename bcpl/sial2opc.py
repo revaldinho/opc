@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 ## ============================================================================
-## sial2opc.py - Backend code converter for SIAL (BCPL) intermediate code 
+## sial2opc.py - Backend code converter for SIAL (BCPL) intermediate code
 ##               to OPC6 or OPC7 assembler
 ##
 ## COPYRIGHT 2017,2018,2019 Richard Evans
@@ -25,7 +25,7 @@ USAGE ::
   sial2opc.py translates BCPL's SIAL intermediate code to OPC6 or OPC7 assembler
 
 REQUIRED SWITCHES ::
- 
+
   -f --filename <filename>  Specify the SIAL source code. May be used multiple times
                             and the files will be read in the sequence they appear in
                             the command line
@@ -34,12 +34,16 @@ OPTIONAL SWITCHES ::
 
   -h  --help                Show this help message
 
+  -c --codestart <address>  Set the starting address for the main program code.
+                            Addresses can be specified in hex, octal or decimal.
+                            Default is 0x1000.
+
   -s --syslib   <filename>  Specify the syslib file which implements the sys() function
-                            and other OPC6 specific calls, written in OPC6 assembler 
+                            and other OPC specific calls, written in OPC assembler
                             already.
 
   -g --sialhdr  <filename>  Specify the path to the sial.h header file contained in the
-                            BCPL distribution. By default the program will look for the 
+                            BCPL distribution. By default the program will look for the
                             header file in ${BCPLHDRS}/sial.h, using one of the environment
                             variables set up for using the BCPL system.
 
@@ -50,12 +54,13 @@ OPTIONAL SWITCHES ::
                             source code to better match the OPC target machine. Use of this
                             option requires the provided header file ext_sial.h which defines
                             additional opcodes for the SIAL machine.
-  
+
   -a  --asm     <filename>  Include OPC7 assembler from the OCODE back end bcplcgopc7.b
                             after the translated SIAL. Its "## GLOBAL <n> <label>" lines
                             go in the global vector. May be used multiple times.
+
   -7  --opc7                Select target CPU. Default is OPC6.
-  -6  --opc6 
+  -6  --opc6
   -5  --opc5ls  (or --opc5)
 
 All output is sent to stdout.
@@ -65,8 +70,8 @@ EXAMPLES ::
   sial2opc.py -f file1.sial -f bcpllib.sial -g ~/src/BCPL/cintcode/g/sial.h -s syslib.s
 
   concatenates the standard BCPL library functions onto the end of the user file file1.sial
-  before translation. (There is no separate linker here, so the source for bcpllib needs to 
-  be included in the translation for now.) 
+  before translation. (There is no separate linker here, so the source for bcpllib needs to
+  be included in the translation for now.)
 
   The assembly output is in the following sequence
 
@@ -95,7 +100,7 @@ ld_re      = re.compile(r"((?:\w*\:?)\s*)(\w*\.)?(ld)\s*(r\d*|pc)\s*,\s*(?:r0)\s
 incdec_re  = re.compile(r"((?:\w*\:?)\s*)(\w*\.)?(inc|dec)\s*(r\d*|pc)\s*,(.*)")
 pushpop_re = re.compile(r"((?:\w*\:?)\s*)(push|pop)\s*(r\d*|pc)\s*,\s*(.*?)((?:#|$).*)")
 
-sialop = dict() 
+sialop = dict()
 cpu_target = "opc6"
 
 def showUsageAndExit() :
@@ -161,7 +166,7 @@ def addsubtoincdec( s ) :
                 c2 =  (re.sub( r"add ", "dec ", c1))
                 c3 =  (re.sub( r"sub ", "inc ", c2))
                 rstr =  (re.sub( r"\-", "", c3))
-        except ValueError:            
+        except ValueError:
             pass
     return rstr
 
@@ -170,7 +175,7 @@ def opc6to7( s):
     rstr = s
     for (op, regex) in zip( ["ljsr","lmov","lsto","lld"], [jsr_re,mov_re,sto_re,ld_re]):
          mobj = regex.match(s)
-         if ( mobj ):         
+         if ( mobj ):
              try :
                  n = int(mobj.group(5),0)
                  if n < 0 or (n&0x8000):
@@ -188,11 +193,11 @@ def opc6to7( s):
 def code ( codestring, source=""):
     # Remove trailing zeros where possible
     newcodestring = re.sub(r'((?:\w*\.)?\w*)\s*(r\d*|pc|psr)\s?,\s?(r\d+|pc|psr)\s?,\s?0($|\s+)', r'\1 \2,\3', codestring)
-    if cpu_target == "opc6":        
+    if cpu_target == "opc6":
         newcodestring = addsubtoincdec(newcodestring)
     elif cpu_target == "opc7":
         newcodestring = opc6to7(newcodestring)
-        
+
     words = newcodestring.split()
 
     if len(words) > 0 and words[0].endswith(':'):
@@ -262,7 +267,7 @@ def and_const( reg, value):
             code(s)
         code("and %s,r8" % reg)
 
-def print_wrapper():
+def print_wrapper( codestart = 0x1000):
     ## OPC6 STACK at F7FF
     ## Allow 512 words of stack = 200h
     stack_setup             = "mov r14,r0,0xF7FF" if cpu_target in("opc6","opc5ls") else "lmov r14,0xFFFFFFFF"
@@ -292,15 +297,15 @@ def print_wrapper():
         ## r8     == large constant register (OPC7 only)
         ## r9     == stack pointer on entry to BCPL (used for sys abort)
         ## r10    == Global memory wavefront
-        ## r13    == link reg  
-        ## r14    == stack ptr          
+        ## r13    == link reg
+        ## r14    == stack ptr
         ## --------------------------------------------------------------
         ## Cut off this section for running via the monitor on hardware
-        ORG 0x0000 
+        ORG 0x0000
         %s                 # Set stack to grow down from here for monitor
-        mov   pc,r0,0x1000                  # Program start at 0x1000 for use with monitor/copro
+        mov   pc,r0,0x%04x     # Program start (for use with monitor/copro)  - usu 0x1000 for BBC system
         ## --------------------------------------------------------------
-        ORG 0x1000
+        ORG 0x%04x
         PUSH  (r13)                   # Save all registers for clean return to monitor
         PUSH  (r12)
         PUSH  (r11)
@@ -313,15 +318,15 @@ def print_wrapper():
         PUSH  (r4)
         PUSH  (r3)
         PUSH  (r2)
-        PUSH  (r1)                
+        PUSH  (r1)
         mov r9,r14                          # Snapshot stack pointer in case need of abort
         mov r12,r0,__global_vector          # Global vector and variable space
         mov r11,r0,__global_vector+0x1000   # Rest of space for local variables
-        %s                                  # initial free vector memory pointer grows downwards        
+        %s                                  # initial free vector memory pointer grows downwards
         mov r3,r11                          # duplicate r11 in r3 because standard subroutine entry will copy r3->r11
         mov r4,r0,__start                   # similar for r4 which will stack the subroutine entry point on entry
         jsr r13,r4                          # Call to main BCPL code
-    
+
 __sys_exit:
         halt r0,r0,0x0999                   # Signal simulator to stop
         POP    (r1)                         # restore all registers before returning to monitor
@@ -337,17 +342,17 @@ __sys_exit:
         POP    (r11)
         POP    (r12)
         POP    (r13)
-        mov pc, r13                         # return to monitor using return address on stack 
+        mov pc, r13                         # return to monitor using return address on stack
 
         ## BCPL generated code follows
-    ''' % (stack_setup,initial_free_memory_ptr) )
+    ''' % (stack_setup,codestart, codestart, initial_free_memory_ptr) )
 
 def process_syslib(syslib):
     # Verbatim print out of the syslib file
     with open( syslib, 'r') as f :
         print( ''.join(f.readlines()))
 
-def read_sial_header( sialhdr): 
+def read_sial_header( sialhdr):
     global sialop
     with open(sialhdr,"r") as f:
         for l in f.readlines() :
@@ -370,7 +375,7 @@ def preprocess_sial( filename):
             newline = ""
             for l in fh.readlines():
                 if not l.startswith("F"):
-                    prev = prev.rstrip() + l                    
+                    prev = prev.rstrip() + l
                 else:
                     newline = l
                     if prev != "":
@@ -391,11 +396,11 @@ def optimize_sial( sialtext):
 
     # OPT-1: Look for loading/operation to create A, transfer A to B, load new value in A
     #        Replace with loading/operation to create B, load new value in A
-    for i in range (1,len(sialtext)-1):        
+    for i in range (1,len(sialtext)-1):
         line = sialtext[i]
         fields = line.split()
         if len(fields)>0 and fields[0].startswith("F"):
-            opcode = int(fields[0][1:])            
+            opcode = int(fields[0][1:])
             if opcode in (sialop['f_atbl'],sialop['f_atblp'],sialop['f_atblg']):
                 ## Prev opcode must be non-store, non-jump supporting B dest and/or src/dest reg swap
                 if (sialop['f_lp'] <= prev_opcode <=  sialop['f_lm']) or \
@@ -418,7 +423,7 @@ def optimize_sial( sialtext):
                     sialtext[i] = ' '.join(["F%d" % opcode] + fields[1:])
             elif opcode == sialop["f_atb"]:
                 ## Next Opcode muxt be load of A, Prev opcode must be non-store, non-jump supporting B dest and/or src/dest reg swap
-                next_fields = sialtext[i+1].split()            
+                next_fields = sialtext[i+1].split()
                 next_opcode = int(next_fields[0][1:])
                 if ( sialop['f_lp'] <= next_opcode <= sialop['f_lm'] ) or \
                    (next_opcode==sialop['f_lkp']) or \
@@ -434,11 +439,11 @@ def optimize_sial( sialtext):
                         ## Fix previous load to target B (r2)
                         sialtext[i-1] = ' '.join(["F%d" % newopcode] + prev_fields[1:])
                         ## Mark current opcode for deletion
-                        sialtext[i] = ""            
+                        sialtext[i] = ""
             prev_line = line
             prev_fields = fields
             prev_opcode = opcode
-  
+
     # OPT-2: Look for loading A with constant to be used in shift of B by 'A' places
     # Builds a new list rather than inserting into sialtext while iterating over it,
     # which would leave the last lines unvisited. Lines deleted by OPT-1 are dropped here.
@@ -484,7 +489,7 @@ def optimize_sial( sialtext):
 def process_sial(sialtext):
     global sialop
     sectionname = ""
-    functionname = "" 
+    functionname = ""
     firstlabel = False
     localcounter = 0
     global_vector = ["BLIB_abort"] * 0x1000
@@ -505,18 +510,18 @@ def process_sial(sialtext):
                 opcode  = opcode - b_offset
             else:
                 dest_r = "r1"
-                unarysrc_r = "r1"                
+                unarysrc_r = "r1"
                 src_r = "r2"
-                            
+
             if opcode == sialop['f_section'] :    # section   Kn C1 ... Cn         Name of section
                 sectionname = getstring(fields[1:])
-                code("","Section - %s" % sectionname)            
-            elif opcode == sialop['f_lp'] :       # lp        Pn         a := P!n 
+                code("","Section - %s" % sectionname)
+            elif opcode == sialop['f_lp'] :       # lp        Pn         a := P!n
                 code("ld %s,r11,%d" % (dest_r, getnum(fields[1])), line)
-            elif opcode == sialop['f_lg'] :       # lg        Gn         a := G!n 
+            elif opcode == sialop['f_lg'] :       # lg        Gn         a := G!n
                 code("ld %s,r12,%d" % (dest_r, getnum(fields[1])), line)
             elif opcode == sialop['f_ll'] :       # ll        Ln         a := !Ln
-                code("ld %s,r0,%s" % (dest_r, fields[1]), line)            
+                code("ld %s,r0,%s" % (dest_r, fields[1]), line)
             elif opcode == sialop['f_llp'] :      # llp       Pn         a := @ P!n
                 code("mov %s, r11, %d" % (dest_r, getnum(fields[1])), line)
             elif opcode == sialop['f_llg'] :      # llg       Gn         a := @ G!n
@@ -540,7 +545,7 @@ def process_sial(sialtext):
                             code("",line)
                             for s in getlongnum(fields[1]):
                                 code(s)
-                            code("mov %s,r8" % dest_r)                        
+                            code("mov %s,r8" % dest_r)
                     else:
                         raise e
             elif opcode == sialop['f_lm'] :       # lm        Kn         a := - n
@@ -553,7 +558,7 @@ def process_sial(sialtext):
                         code ("",line)
                         for s in getlongnum(fields[1], False ):
                             code(s);
-                        code("mov  %s,r8" % dest_r )                        
+                        code("mov  %s,r8" % dest_r )
             elif opcode == sialop['f_sp'] :       # sp        Pn         P!n := a
                 code("sto %s,r11,%d" % (dest_r, getnum(fields[1])), line)
             elif opcode == sialop['f_sg'] :       # sg        Gn         G!n := a
@@ -561,34 +566,34 @@ def process_sial(sialtext):
             elif opcode == sialop['f_sl'] :       # sl        Ln         !Ln := a
                 code("sto %s,r0,%s" % (dest_r, fields[1]), line)
             elif opcode == sialop['f_ap'] :       # ap        Pn         a := a + P!n
-                code("ld r4,r11,%d" % getnum(fields[1]), line)   
+                code("ld r4,r11,%d" % getnum(fields[1]), line)
                 code("add r1,r4")
             elif opcode == sialop['f_ag'] :       # ag        Gn         a := a + G!n
-                code("ld r4,r12,%d" % getnum(fields[1]), line)   
+                code("ld r4,r12,%d" % getnum(fields[1]), line)
                 code("add r1,r4")
             elif opcode in (sialop['f_a'], sialop['f_s']) :        # a         Kn         a := a + n
                 operation = "add" if opcode == sialop['f_a'] else "sub"
-                
-                try:                                               # s         Kn         a := a - n                    
+
+                try:                                               # s         Kn         a := a - n
                     n = getnum(fields[1])
                     code("%s r1,r0,%d" % (operation,n), line)
                 except BaseException as e:
                     if cpu_target == "opc7":
                         code ("",line)
                         for s in getlongnum(fields[1]):
-                            code(s);                        
+                            code(s);
                         code("%s %s,r8" % (operation,dest_r) )
                     else:
                         raise e
-            elif opcode == sialop['f_s'] :        
+            elif opcode == sialop['f_s'] :
                 n = getnum(fields[1])
-                code("sub r1,r0,%d" % n, line)   
+                code("sub r1,r0,%d" % n, line)
             elif opcode in (sialop['f_lkp'], sialop['f_lkg']):
                 # lkp       Kk Pn      a := P!n!k
                 # lkg       Kk Gn      a := G!n!k
                 (k,n) =  (getnum(fields[1]),getnum(fields[2]))
                 pointer_reg = 'r11' if opcode==sialop['f_lkp'] else 'r12'
-                code("ld r4,%s,%d" % (pointer_reg, n), line)                    
+                code("ld r4,%s,%d" % (pointer_reg, n), line)
                 code("ld %s,r4,%d" % (dest_r, k))
             elif opcode == sialop['f_st'] :       # !a := b
                 code("sto r2,r1", line)
@@ -599,13 +604,13 @@ def process_sial(sialtext):
                 code("sto r2,r4")
             elif opcode == sialop['f_stk'] :      # stk       Kn           a!n := b
                 n = getnum(fields[1])
-                code("sto r2,r1,%d" % n, line)                
+                code("sto r2,r1,%d" % n, line)
             elif opcode in ( sialop['f_stkp'], sialop['f_skg'] )  :
                 # stkp      Kk Pn        P!n!k := a
-                # skg       Kk Gn        G!n!k := a                             
+                # skg       Kk Gn        G!n!k := a
                 (k,n) =  (getnum(fields[1]),getnum(fields[2]))
                 pointer_reg = 'r11' if opcode==sialop['f_stkp'] else 'r12'
-                code("ld r4,%s,%d" % (pointer_reg, n), line)                    
+                code("ld r4,%s,%d" % (pointer_reg, n), line)
                 code("sto r1,r4,%d" % k)
             elif opcode == sialop['f_xst'] :      # xst                  !b := a
                 code("sto r1,r2", line)
@@ -630,27 +635,27 @@ def process_sial(sialtext):
                 code("mov r1, r2")
                 code("mov r2, r4")
             elif opcode == sialop['f_and']:      # and                  a := b & a
-                code("and %s,%s" % (dest_r, src_r), line)            
+                code("and %s,%s" % (dest_r, src_r), line)
             elif opcode == sialop['f_or'] :       # or                   a := b | a
-                code("or %s,%s" % (dest_r, src_r), line)            
+                code("or %s,%s" % (dest_r, src_r), line)
             elif opcode == sialop['f_xor'] :      # xor                  a := b ^ a
-                code("xor %s,%s" % (dest_r, src_r), line)            
+                code("xor %s,%s" % (dest_r, src_r), line)
             elif opcode == sialop['f_eqv'] :      # eqv                  a := !(b ^ a)
-                code("xor %s,%s" % (dest_r, src_r), line)            
+                code("xor %s,%s" % (dest_r, src_r), line)
                 code("not %s,%s" % (dest_r, dest_r))
             elif opcode == sialop['f_neg'] :      # neg                  a := -a [b := -a]
-                code("not %s,%s,-1" % (dest_r, unarysrc_r), line)            
+                code("not %s,%s,-1" % (dest_r, unarysrc_r), line)
             elif opcode == sialop['f_not'] :      # not                  a := ~ a [b := ~a]
-                code("not %s,%s" % (dest_r, unarysrc_r), line)            
-            elif opcode == sialop['f_abs'] :      # abs                  a := ABS a                
+                code("not %s,%s" % (dest_r, unarysrc_r), line)
+            elif opcode == sialop['f_abs'] :      # abs                  a := ABS a
                 if ( dest_r == unarysrc_r):
-                    code("not r4,%s,-1" % unarysrc_r, line)   # 2's complement A                                        
+                    code("not r4,%s,-1" % unarysrc_r, line)   # 2's complement A
                     code("pl.mov %s,r4" % dest_r)             # if positive then get the positive version
                 else:   ## b := ABS a  or c := ABS a
                     code("not %s,%s,-1" % (dest_r, unarysrc_r), line)   # 2's complement A into dest
                     code("mi.mov %s,%s" % (dest_r, unarysrc_r))         # if negative then get the original instead
             elif opcode in (sialop['f_lsh'],sialop['f_rsh']):
-                # lsh                  a := b << a            
+                # lsh                  a := b << a
                 # rsh                  a := b >> a
                 codestring = "add r1,r1" if opcode==sialop['f_lsh'] else "LSR (r1,r1)"
                 code("mov r4,r1",line) # Get the number of places to shift in r4 + 1
@@ -670,15 +675,15 @@ def process_sial(sialtext):
                     code("cmp r4,r0")      # is r4 ==0 (ie shift dist==0)?
                     if cpu_target == "opc6":
                         code("z.inc pc,_L%04d - PC" % (localcounter+1))
-                    else: 
-                        code("z.add pc,r0,_L%04d - PC" % (localcounter+1))                   
+                    else:
+                        code("z.add pc,r0,_L%04d - PC" % (localcounter+1))
                     code("_L%04d:" % localcounter)
                     code(codestring)
-                    code("sub r4,r0,1")                
+                    code("sub r4,r0,1")
                     if cpu_target == "opc6":
                         code("nz.inc pc,_L%04d - PC" % localcounter) # PC op preserves Z flag from dec r4
                     else:
-                        code("nz.add pc,r0,_L%04d - PC" % localcounter) # PC op preserves Z flag from dec r4                    
+                        code("nz.add pc,r0,_L%04d - PC" % localcounter) # PC op preserves Z flag from dec r4
                     code("_L%04d:" % (localcounter+1))
                 localcounter += 2
             elif opcode == sialop['f_ext_asl']: # f_ext_asl=      175    //  a := b << 1
@@ -696,29 +701,29 @@ def process_sial(sialtext):
                     code("mov r2,r1", line)
                     code("mov r1,r0,%d" % n)
                 else:
-                    code("mov r2,r1", line)                    
+                    code("mov r2,r1", line)
                     try:
                         n = getnum20(fields[1])
                         code("lmov r1,%d" % n)
                     except BaseException as e:
                         for s in getlongnum(fields[1]):
-                            code(s);                        
-                        code("mov r1,r8")                                                
-            elif opcode == sialop['f_atblp'] :    # atblp     Pn         b := a; a := P!n            
+                            code(s);
+                        code("mov r1,r8")
+            elif opcode == sialop['f_atblp'] :    # atblp     Pn         b := a; a := P!n
                 code("mov r2,r1", line)
-                code("ld r1,r11,%d" % getnum(fields[1]))                        
-            elif opcode == sialop['f_atblg'] :    # atblg     Gn         b := a; a := G!n            
+                code("ld r1,r11,%d" % getnum(fields[1]))
+            elif opcode == sialop['f_atblg'] :    # atblg     Gn         b := a; a := G!n
                 code("mov r2,r1")
-                code("ld r1,r12,%d" % getnum(fields[1]), line)                        
+                code("ld r1,r12,%d" % getnum(fields[1]), line)
             elif opcode == sialop['f_lab'] :      # lab       Lm         Program label
                 code("%s:" % fields[1], line)
                 if firstlabel:
-                    ## Got here with an OPC jsr 
+                    ## Got here with an OPC jsr
                     code("sto r11,r3")   # C!0 := P
                     code("mov r11,r3")   # P   := C
                     code("sto r13,r11,1")# P!1 = return address
                     code("sto r4,r11,2") # P!2 = entry address
-                    code("sto r1,r11,3") # P!3 = first argument                
+                    code("sto r1,r11,3") # P!3 = first argument
                     firstlabel=False
             elif opcode == sialop['f_lstr'] :     # lstr      Mn                   a := Mn   (pointer to string)
                 code("mov %s,r0,%s" % (dest_r, fields[1]), line)
@@ -727,8 +732,8 @@ def process_sial(sialtext):
                 code("","Module Entry - %s" % functionname)
                 if not functionname == "start" :
                     print("%s_%s:" % (sectionname,functionname))
-                else: 
-                    print("__start:")                   
+                else:
+                    print("__start:")
                 firstlabel = True
             elif opcode == sialop['f_j'] :       # j        Ln         Jump to Ln
                 code("mov pc,r0,%s" % fields[1], line)
@@ -831,7 +836,7 @@ def process_sial(sialtext):
             elif opcode in (sialop['f_ikp'],sialop['f_ikg']) :
                 #  ikp       Kk Pn      a := P!n + k; P!n := a
                 #  ikg       Kk Gn      a := G!n + k; G!n := a
-                ptr = "r11" if opcode==sialop['f_ikp'] else "r12"                
+                ptr = "r11" if opcode==sialop['f_ikp'] else "r12"
                 code("ld  r1,%s,%d" % (ptr,getnum(fields[2])), line)
                 if cpu_target in("opc6","opc5ls"):
                     code("add r1,r0,%d" % getnum(fields[1]))
@@ -841,7 +846,7 @@ def process_sial(sialtext):
                     except BaseException as e:
                         for s in getlongnum(fields[1]):
                             code(s);
-                        code("add r1,r8" )                            
+                        code("add r1,r8" )
                 code("sto r1,%s,%d" % (ptr,getnum(fields[2])))
             elif opcode == sialop['f_ikl'] :     # ikl       Kk Ln      a := !Ln + k; !Ln := a
                 # Added 23/10/2026
@@ -856,29 +861,29 @@ def process_sial(sialtext):
                     else:
                         raise e
                 code("sto r1,r0,%s" % fields[2])
-            elif opcode == sialop['f_k'] :        #  k         Pn         Call  a(b,...) incrementing P by n and leaving b in A             
+            elif opcode == sialop['f_k'] :        #  k         Pn         Call  a(b,...) incrementing P by n and leaving b in A
                 code("mov r3,r11,%d" % getnum( fields[1]), line)
                 ## Need to ensure that B is transferred to A on entry to the routine
                 code("mov r4,r1")
-                code("mov r1,r2")                        
+                code("mov r1,r2")
                 code("jsr r13,r4")
             elif opcode == sialop['f_kpg'] :      #  kpg       Pn Gg      Call Gg(a,...) incrementing P by n
                 code("mov r3,r11,%d" % getnum( fields[1]), line)
                 code("ld r4,r12,%d" % getnum(fields[2]))
                 code("jsr r13,r4", "** Call to global function number %s ** " % getnum(fields[2]))
-            elif opcode == sialop['f_modstart'] : # modstart                       Start of module 
+            elif opcode == sialop['f_modstart'] : # modstart                       Start of module
                 code("# Module start", line)
             elif opcode == sialop['f_mul'] :     # xmul                 a := a * b
                 code("jsr r13,r0,__mul", line)     # need to have signed multiplication routine here for a * b
             elif opcode == sialop['f_add'] :     # add                  a := a + b
-                code("add %s,%s" % (dest_r, src_r), line)     
+                code("add %s,%s" % (dest_r, src_r), line)
             elif opcode == sialop['f_sub'] :     # sub                  a := b - a  [b := b - a]
                 if dest_r == "r1":
                      code("sub r1,r2", line)
                      code("not r1,r1,-1")
                 else:
                      code("sub r2,r1", line)
-            elif opcode == sialop['f_xsub'] :    # xsub                 a := a - b  c := ?? 
+            elif opcode == sialop['f_xsub'] :    # xsub                 a := a - b  c := ??
                 code("sub r1,r2", line)
             elif opcode == sialop['f_xdiv'] :     # xdiv                 a := a / b
                 # OPC7 has __xdiv for a/b (25/10/2026); OPC6's __div is a/b
@@ -942,7 +947,7 @@ def process_sial(sialtext):
                 code("mov r1,r0")            # default answer FALSE (mov leaves C alone)
                 code("nc.mov r1,r0,-1")
             elif opcode == sialop['f_ls0'] :           # ls0                     a := a < 0  [ ie !(0 <= a) ]
-                code ("cmp r1,r0", line)           
+                code ("cmp r1,r0", line)
                 code ("mi.mov r1,r0,0xFFFF") # If negative result set r1 all 1's
                 code ("pl.mov r1,r0")        # If positive result set r1 all 0's (won't be triggered by previous condition)
             elif opcode in (sialop['f_gr0'], sialop['f_le0']):
@@ -963,7 +968,7 @@ def process_sial(sialtext):
                 s = getstring(fields[2:])
                 code("%s:" % fields[1],line)
                 code("PBSTRING \"%s\"" % s)
-            elif opcode == sialop['f_const'] :   # const  Ml Wnnn      Long Integer Constant (double word)                
+            elif opcode == sialop['f_const'] :   # const  Ml Wnnn      Long Integer Constant (double word)
                 n = getnum(fields[2], True)
                 code("%s:" % fields[1],line)
                 code("WORD 0x%08X" %  (n & 0xFFFFFFFF))
@@ -978,10 +983,10 @@ def process_sial(sialtext):
 
             elif opcode == sialop['f_swb'] :      # swb       Kn Ld K1 L1 ... Kn Ln   Binary chop switch, Ld default
                 # Jump table on value of A, specific values per label ?
-                num_options = getnum(fields[1])            
+                num_options = getnum(fields[1])
                 default  = fields[2]
-                value_fields = [fields[i] for i in range(3,num_options*2+3,2)]            
-                labels = [fields[i] for i in range(4,num_options*2+4,2)]            
+                value_fields = [fields[i] for i in range(3,num_options*2+3,2)]
+                labels = [fields[i] for i in range(4,num_options*2+4,2)]
                 code("",line)
                 code("mov r4,r1","Copy A into tmp register")
                 for (vf,l) in zip(value_fields,labels):
@@ -996,7 +1001,7 @@ def process_sial(sialtext):
                             code("cmp r4,r8")
                             code("z.mov pc,r0,%s" % l)
                         else:
-                            raise e                            
+                            raise e
                 code("mov pc,r0,%s" % default, "default jump target")
             elif opcode == sialop['f_swl'] :      #  swl       Kn Ld L1 ... Ln
                 # Jump table on value of A
@@ -1004,14 +1009,14 @@ def process_sial(sialtext):
                 # Ld is default destination
                 # L1 is destination for value 0
                 # Ln is destination for value n-1
-    
+
                 num_options = getnum(fields[1])
                 default  = fields[2]
                 labels = fields[3:]
                 code("",line)
                 code("mov r4,r1","Copy A into tmp register")
                 for l in labels[:-1]:
-                    code("z.mov pc,r0,%s" % l)            
+                    code("z.mov pc,r0,%s" % l)
                     code("sub r4,r0,1")
                 code("z.mov pc,r0,%s" % labels[-1])
                 code("mov pc,r0,%s" % default, "default jump target")
@@ -1021,7 +1026,7 @@ def process_sial(sialtext):
                     entry=getnum(fields[i])
                     value=fields[i+1]
                     global_vector[entry]=value
-                    gv_hightide = (max(gv_hightide,entry))              
+                    gv_hightide = (max(gv_hightide,entry))
             elif opcode == sialop['f_modend'] :   # End of module
                 code("","Module End - %s" % functionname)
             elif opcode in (sialop['f_res'],sialop['f_ldres']):
@@ -1037,10 +1042,10 @@ def process_sial(sialtext):
     return(global_vector, gv_hightide)
 
 
-if __name__ == "__main__" :     
+if __name__ == "__main__" :
     sialtext = []
     filename = []
-    sialhdr = "" 
+    sialhdr = ""
     bcplhdrs = os.environ.get('BCPLHDRS', '')
     if bcplhdrs and os.path.exists(os.path.join(bcplhdrs,'sial.h')):
         sialhdr = os.path.join(bcplhdrs,'sial.h')
@@ -1049,14 +1054,22 @@ if __name__ == "__main__" :
     asmfiles = []
     optimize = False
     noheader = False
+    codestart = 0x1000
 
     try:
-        opts, args = getopt.getopt( sys.argv[1:], "f:g:s:a:no567h", ["filename=","sialhdr=","syslib=","asm=","noheader", "opt","opc5", "opc5ls","opc6","opc7","help"])
+        opts, args = getopt.getopt( sys.argv[1:], "c:f:g:s:a:no567h", ["codestart=","filename=","sialhdr=","syslib=","asm=","noheader", "opt","opc5", "opc5ls","opc6","opc7","help"])
     except getopt.GetoptError:
         showUsageAndExit()
     for opt, arg in opts:
         if ( opt in ("-f", "--filename")):
-            filename.append(arg)        
+            filename.append(arg)
+        if ( opt in ("-c", "--codestart")):
+            if (arg.lower()).startswith("0x") :
+                codestart = int(arg,16)
+            elif (arg.lower()).startswith("0o") :
+                codestart = int(arg,8)
+            else:
+                codestart = int(arg,10)
         elif ( opt in ("-g", "--sialhdr")):
             sialhdr = arg
         elif ( opt in ("-s", "--syslib")):
@@ -1066,33 +1079,36 @@ if __name__ == "__main__" :
         elif ( opt in ("-n", "--noheader")):
             noheader = True
         elif ( opt in ("-o", "--opt")):
-            optimize = True            
+            optimize = True
         elif ( opt in ("-5", "--opc5", "--opc5ls")):
             cpu_target = "opc5ls"
         elif ( opt in ("-6", "--opc6")):
             cpu_target = "opc6"
         elif ( opt in ("-7", "--opc7")):
-            cpu_target = "opc7"          
+            cpu_target = "opc7"
         elif ( opt in ("-h", "--help")):
             showUsageAndExit()
 
     if (len(filename) == 0 and len(asmfiles) == 0) or sialhdr=="":
         showUsageAndExit()        
     for f in filename + [sialhdr] + [syslib] + asmfiles :
+        if len(filename) == 0 or sialhdr=="":
+            showUsageAndExit()
+    for f in filename + [sialhdr] + [syslib] :
         if ( f and not os.path.exists(f) ):
             print("Error - cannot open file %s" %f )
             sys.exit(1)
 
-    read_sial_header( sialhdr )            
+    read_sial_header( sialhdr )
 
     sialtext = preprocess_sial( filename )
 
     if optimize:
         sialtext = optimize_sial( sialtext)
-        
+
     if not noheader:
-        print_wrapper()
-        
+        print_wrapper( codestart )
+
     ## Process the SIAL text and create the global vector data
     (global_vector, gv_hightide) = process_sial(sialtext)
     ## Include the assembler from bcplcgopc7.b, and its global initialisation
