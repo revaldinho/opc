@@ -1091,10 +1091,6 @@ if __name__ == "__main__" :
     if (len(filename) == 0 and len(asmfiles) == 0) or sialhdr=="":
         showUsageAndExit()        
     for f in filename + [sialhdr] + [syslib] + asmfiles :
-        if len(filename) == 0 or sialhdr=="":
-            showUsageAndExit()
-
-    for f in filename + [sialhdr] + [syslib] :
         if ( f and not os.path.exists(f) ):
             print("Error - cannot open file %s" %f )
             sys.exit(1)
