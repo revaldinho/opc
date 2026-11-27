@@ -9,7 +9,8 @@
 GET "libhdr"
 
 MANIFEST
-{ SCALE = 100
+{ SCALE = 128
+  SCALEX2 = 2* SCALE
 
 //FULL = 219; UPPER =  223; LOWER = 220; EMPTY = '*s'  // IBM PC
   FULL = 'M'; UPPER = '*"'; LOWER = 'm'; EMPTY = '*s'  // ASCII
@@ -22,11 +23,11 @@ LET f(x, y) = VALOF
   LET ci = y*SCALE/20
 
   FOR i = 0 TO 100 DO
-  { LET ir = zr*zr/SCALE - zi*zi/SCALE;
-    zi := zr*zi/SCALE + zi*zr/SCALE + ci;
+  { LET ir = (zr*zr - zi*zi)/SCALE;
+    zi := (zr*zi + zi*zr)/SCALE + ci;
     zr := ir + cr;
-    IF zi > 2*SCALE  | zr > 2*SCALE |
-       zi < -2*SCALE | zr < -2*SCALE RESULTIS 1
+    IF zi > SCALEX2  | zr > SCALEX2 |
+       zi < -SCALEX2 | zr < -SCALEX2 RESULTIS 1
   }
   RESULTIS 0
 }
