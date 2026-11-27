@@ -54,7 +54,6 @@ OPTIONAL SWITCHES ::
                             source code to better match the OPC target machine. Use of this
                             option requires the provided header file ext_sial.h which defines
                             additional opcodes for the SIAL machine.
-
   -a  --asm     <filename>  Include OPC7 assembler from the OCODE back end bcplcgopc7.b
                             after the translated SIAL. Its "## GLOBAL <n> <label>" lines
                             go in the global vector. May be used multiple times.
@@ -1094,6 +1093,7 @@ if __name__ == "__main__" :
     for f in filename + [sialhdr] + [syslib] + asmfiles :
         if len(filename) == 0 or sialhdr=="":
             showUsageAndExit()
+
     for f in filename + [sialhdr] + [syslib] :
         if ( f and not os.path.exists(f) ):
             print("Error - cannot open file %s" %f )
