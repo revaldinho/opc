@@ -125,148 +125,131 @@ gbyt_tab:
         RTS     ()
 
         # -----------------------------------------------------------------
-        # __muldiv
+        # Sys_muldiv()
         #
-        # Multiply 2 32 bit numbers to get a 64 bit number and then
-        # divide that by another 32 bit number to return 32b quotient
-        # and remainder.
+        # sys( Sys_muldiv, A, B, C, D ): (Q,R) = (A * B) / C, the product to
+        # 64 bits; result2 := R. If C = 0, the product is divided by 2^16 (D
+        # = 0, 16.16 fixed point), 2^20 (D = 1) or 2^24 (D = 2 or more).
+        # BCPL's muldiv(a, b, c) is sys(Sys_muldiv, a, b, c, 0).
         #
-        # (Q,R) = (A * B) / C
+        # Signs: Q is negative if A, B and C's signs make it so (Sa ^ Sb ^ Sc),
+        # R takes the product's sign (Sa ^ Sb):
         #
-        # This is a wrapper for the unsigned umuldiv routine
-        #
-        # Handling signs for muldiv:
-        # 
         # A B C    Q R
         # + + +    + +
         # + + -    - +
-        # + - +    - -      ie R = + if Sa = Sb      else -
-        # + - -    + -         Q = - if Sa ^ Sb ^ Sc else +
+        # + - +    - -
+        # + - -    + -
         # - + +    - -
         # - + -    + -
         # - - +    + +
         # - - -    - +
-        # -----------------------------------------------------------------        
-        # Entry
-        # - R1 holds A
-        # - R2 holds B
-        # - R3 holds C 
-        # - R3 holds D
-        #   If C != 0 then (Q,R) = (A * B ) /C otherwise
-        #      IF D = 0  (Q,R) = (A * B)/2^16  ie 16.16 fixed point
-        #      IF D = 1  (Q,R) = (A * B)/2^20  ie 12.20 fixed point
-        #      IF D = 2+ (Q,R) = (A * B)/2^24  ie  8.24 fixed point        
-        # - R13 holds return address
-        # - R14 holds global stack pointer
+        #
+        # Entry (from __sys)
+        # - A-D in the frame: P!4-P!7 (r11), A in r4 as well
+        # - R13 holds return address (to clean up stack in main sys fn)
         #
         # Exit
-        # - R1 Quotient
-        # - R2 Remainder
-        # - R3 preserved
-        # - R4 used as workspace and trashed
-        # - R5 used as workspace and preserved
-        # - all other registers preserved
+        # - R1 quotient, result2 the remainder (R2 as well, then restored)
+        # - R2, R3 (the SIAL accumulators B and C) preserved; r4-r8 trashed,
+        #   which sys() allows (bcplcgopc7.b's register variables, r5-r8,
+        #   are saved by __sys_regargs); r9 and r10 kept
+        #
+        # One routine since 01/12/2026, with mulstep and divstep (it was
+        # __Sys_muldiv, __muldiv for the signs and __umuldiv, each saving
+        # registers, with a shift-and-add multiply and a four-instruction
+        # divide: in git, 426ee40). The magnitudes are multiplied from their
+        # 16-bit halves, Al*Bl + (Bh*Al + Ah*Bl) << 16 + Ah*Bh << 32: each
+        # partial product fits 32 bits, so mulstep forms it exactly
+        # (umd_m16), the high halves (usually the small ones) the multipliers.
+        # The division by |C| is restoring, 2 instructions a quotient bit
+        # (rol, divstep), as in udiv32; the quotient fits 32 bits only if the
+        # product's high word is less than |C|. The signs are put on at the
+        # end, from A, B and C in the frame.
+        #
+        # Registers: r1 |A|, r2 |B| (during the multiply), r5 the product's
+        # low word, r6 its high word; umd_m16's link r7, multiplier r8,
+        # multiplicand r3, product r4. Then r2:r1 the product, r3 |C|, r4 D.
         # -----------------------------------------------------------------
-__muldiv:
+__Sys_muldiv:
         PUSH    (r13)
-        PUSH 	(r5)
-        PUSH 	(r3)        
-        PUSH 	(r2)
-        PUSH 	(r1)
-        cmp     r1,r0         # ABS(A)
+        PUSH    (r3)          # the caller's SIAL C and B
+        PUSH    (r2)
+        mov     r1,r4         # |A|
         mi.not  r1,r1,-1
-        cmp     r2,r0         # ABS(B)
+        ld      r2,r11,5      # |B|
         mi.not  r2,r2,-1
-        cmp     r3,r0         # ABS(C)
-        mi.not  r3,r3,-1        
-        JSR  	(__umuldiv)   # quotient in R1, rem in R2 on exit
-        mov  	r5,r0         # Zero R5 to start accumulating sign bits
-        POP  	(r4)          # Get A
-        rol 	r0,r4         # Get sign of A in Carry
-        rol  	r5,r0         # and into LSB of r5
-        POP  	(r4)          # Get B
-        rol  	r0,r4         # Get sign of B in carry
-        c.xor   r5,r0,1       # XOR with sign of A if carry set
-        cmp     r5,r0        
-        nz.not  r2,r2,-1      # if nonzero (Sa!=Sb) then negate Remainder
-        POP     (r4)          # Get C
-        rol     r0,r4         # Get sign of C in carry        
-        c.xor   r5,r0,1       # XOR with (Sa XOR Sb) if carry set
-        cmp     r5,r0
-        nz.not  r1,r1,-1      # if nonzero (Sa ^ Sb ^ Sc) then negate Quotient
-        mov     r3,r4         # restore r3
-        POP     (r5)          # restore r5
-        POP     (r13)         # restore return address
-        RTS     ()
-        # -----------------------------------------------------------------
-        # __umuldiv
-        #
-        # Multiply 2 32 bit numbers to get a 64 bit number and then
-        # divide that by another 32 bit number to return quotient and remainder.
-        #
-        # (Q,R) = (A * B) / C
-        # 
-        # Entry
-        # - R1 holds A
-        # - R2 holds B
-        # - R3 holds C
-        # - R4=1 divide by 2^20 ; R4=0 divide by C
-        # - R13 holds return address
-        # - R14 holds global stack pointer
-        #
-        # Exit
-        # - R1 Quotient
-        # - R2 Remainder
-        # - R3 preserved
-        # - R4 used as workspace and trashed
-        # - R5,6  used as workspace and preserved
-        # - all other registers preserved
-        #
-        # ------------------------------------------------------------------
-        # Multipler Register Usage
-        #                _____________ _____________
-        #               |____ r0 _____|_____ r5 ____|  Multiplicand A
-        # Working Set   |____ r2 _____|_____ r1 ____|  Product
-        #               |____ r4 _____|_____ r3 ____|  Multiplicand B
-        #               
-        #      (B starts in r3 but left shifts during operation into r4)
-        # ------------------------------------------------------------------
-__umuldiv:
-        PUSH    (r6)
-        PUSH    (r5)
-        PUSH    (r4)
-        mov     r6,r3         # Put divider for second part of operation in r6
-        lsr     r5,r1         # Shift right multiplicant A into r5, LSB into C
-        mov     r3,r2         # Move B into r3 (preserve C)
-        mov     r4,r0         # Zero MSW of multiplicand B (preserve C)        
-        mov     r1,r0         # initialise product LSW  (preserve C)
-        mov     r2,r0         # initialise product MSW  (preserve C)
-umd_l0: nc.lmov pc,umd_l2     # no carry - nothing to add
-        add     r1,r3         # else add B into acc if carry from shift
-        nc.add  r2,r4         # and then add the upper word of B if no carry
-        c.add   r2,r4,1       # or add upper word with carry (assume that a no carry add above never results in a carry)
-umd_l2: ASL     (r3)          # multiply B x 2
-        rol     r4,r4
-        lsr     r5,r5         # shift A to check LSB
-        nz.lmov pc,umd_l0     # if A is zero then exit else loop again (preserving carry)
-        nc.lmov pc,umd_l3     # no carry - go direct to division routine
-        add     r1,r3         # add B into acc if carry from final shift
-        nc.add  r2,r4         # and then add the upper word of B if no carry
-        c.add   r2,r4,1       # or add upper word with carry (assume that a no carry add above never results in a carry)
-        # ------------------------------------------------------------------
-        # Division
-        #                ____________ ____________
-        # Working Set   |____ r2 ____|____ r1 ____| Remainder Quotient (Q shifting in from RHS)
-        #               |____ r3 ____|____ r0 ____| Divisor in MSW
-        # ------------------------------------------------------------------                
-umd_l3: POP     (r4)          # get divide by 2^20 or C param
-        mov     r3,r6         # restore r3
-        cmp     r3,r0         # Check if it's zero
-        nz.lmov  pc, umd_dec  # if nonzero proceed with decimal division
+        bperm   r8,r1,0x4410  # Al * Bl
+        bperm   r3,r2,0x4410
+        jsr     r7,r0,umd_m16
+        mov     r5,r4         # low word := Al*Bl
+        bperm   r8,r1,0x4432  # Ah * Bh
+        bperm   r3,r2,0x4432
+        jsr     r7,r0,umd_m16
+        mov     r6,r4         # high word := Ah*Bh
+        mov     r8,r3         # Bh * Al
+        bperm   r3,r1,0x4410
+        jsr     r7,r0,umd_m16
+        bperm   r8,r4,0x1044  # its low half, << 16, into the low word
+        bperm   r4,r4,0x4432  # its high half into the high word, with the carry
+        add     r5,r8
+        c.add   r6,r0,1
+        add     r6,r4
+        bperm   r8,r1,0x4432  # Ah * Bl
+        bperm   r3,r2,0x4410
+        jsr     r7,r0,umd_m16
+        bperm   r8,r4,0x1044
+        bperm   r4,r4,0x4432
+        add     r5,r8
+        c.add   r6,r0,1
+        add     r6,r4
+        mov     r1,r5         # the product, high:low in r2:r1, for the division
+        mov     r2,r6
+        ld      r3,r11,6      # |C|
+        mi.not  r3,r3,-1
+        z.lmov  pc,umd_pow2   # C = 0: by a power of 2
+        mov     r4,r0,4       # 4 bytes of quotient bits
+        add     r0,r0         # C := 0, which the first rol of the low word takes in
+umd_l1: rol     r1,r1         # quotient bit in from C, the low word's next bit out to C
+        divstep r2,r3         # R := 2R + C, less |C| if >= |C|; C := the quotient bit
+        rol     r1,r1
+        divstep r2,r3
+        rol     r1,r1
+        divstep r2,r3
+        rol     r1,r1
+        divstep r2,r3
+        rol     r1,r1
+        divstep r2,r3
+        rol     r1,r1
+        divstep r2,r3
+        rol     r1,r1
+        divstep r2,r3
+        rol     r1,r1
+        divstep r2,r3
+        mov     r4,r4,-1      # next byte (mov keeps C)
+        nz.lmov pc,umd_l1
+        rol     r1,r1         # the last quotient bit
+umd_sign:                     # the signs, from A, B and C in the frame
+        ld      r4,r11,4
+        ld      r5,r11,5
+        xor     r4,r5         # Sa ^ Sb: the remainder's
+        mi.not  r2,r2,-1
+        ld      r5,r11,6
+        xor     r4,r5         # Sa ^ Sb ^ Sc: the quotient's
+        mi.not  r1,r1,-1
+        sto     r2,r12,result2
+        POP     (r2)
+        POP     (r3)
+        POP     (r13)
+        RTS     ()            # return via sys function
+
+        # C = 0: the product divided by 2^16, 2^20 or 2^24, by D
+umd_pow2:
+        ld      r4,r11,7      # D
         PUSH    (r1)          # save low word before calculating quotient
         cmp    r4,r0,2        # Is d < 2 ?
         mi.lmov pc, umd_d2p1620  # Yes, then choose 16 or 20 bit division
-umd_d2p24:              
+umd_d2p24:
         bperm  r1,r1,0x4443   # No, then 24 bit shift clearing upper bits in r1
         bperm  r2,r2,0x2104   # prepare upper bits from r2 and in r2
         or     r1,r2          # Merge together to complete the shift in r1
@@ -274,8 +257,8 @@ umd_d2p24:
         not    r4,r0          # Build 24 bit mask in r4
         movt   r4,r0,0x00FF   #
         and    r2,r4          # Compute remainder mod 2^24
-        lmov   pc, umd_l4     # exit via common point     
-umd_d2p1620:    
+        lmov   pc,umd_sign    # exit via common point
+umd_d2p1620:
         bperm  r1,r1,0x4432   # 16 bit right shift LSW
         movt   r1,r2          # put lower 16b of MSW into LSW
         cmp    r4,r0          # is 'd'==0 ?
@@ -294,32 +277,62 @@ umd_rem20:
         movt   r4,r0,0x000F
         POP    (r2)           # Get original remainder
         and    r2,r4          # Computer remainder mod 2^20
-        lmov   pc,umd_l4      # exit via common point
+        lmov   pc,umd_sign    # exit via common point
 umd_rem16:
         POP    (r2)           # Compute remainder mod 2^16
         bperm  r2,r2,0x4410   # Mask off lower 16 bits
-        lmov   pc,umd_l4      # exit via common point
-        
-umd_dec:
-        cmp     r3,r0         # Bail out on divide by zero
-        z.lmov  pc,umd_div0                
-        mov     r4,r0,32      # loop counter
-umd_l1: ASL     (r1)          # Shift RNQ 1 place left
-        rol     r2,r2
-        cmp     r2,r3         # RNQ >= divisor ?
-        pl.sub  r2,r3         # Yes, then do subtract for real RNQ = RNQ - D .. and 'plus' flag will be regenerated..
-        pl.add  r1,r0,1       # ..and used to selectively increment quotient (no need to propagate a carry to MSW)
-        sub     r4,r0,1       # decrement loop counter
-        nz.lmov pc,umd_l1
-umd_l4: 
-        POP     (r5)
-        POP     (r6)        
-        RTS     ()            # Exit r1 = quotient    ; r2 = remainder
-umd_div0:
-        # Should do a system abort here with divide by zero message
-        POP     (r5)
-        POP     (r6)        
-        RTS     ()
+        lmov   pc,umd_sign    # exit via common point
+
+        # umd_m16 (link r7): r4 := r8 * r3, both at most 16 bits; r8 trashed.
+        # The multiplier goes to the top of r8, then add r8,r8 puts its next
+        # bit in C and mulstep does P := 2P + (C ? r3 : 0): 16 steps, or 8 if
+        # its top byte is zero, or none if it is zero.
+umd_m16:
+        bperm   r8,r8,0x1044  # r8 << 16: Z if the multiplier is zero
+        z.mov   r4,r0
+        z.mov   pc,r7
+        bperm   r4,r8,0x4443  # its top byte: Z if zero
+        nz.mov  pc,r0,umd_m16a
+        bperm   r8,r8,0x2104  # skip it: r8 << 8
+        mov     r4,r0
+        mov     pc,r0,umd_m16b
+umd_m16a:
+        mov     r4,r0
+        add     r8,r8
+        mulstep r4,r3
+        add     r8,r8
+        mulstep r4,r3
+        add     r8,r8
+        mulstep r4,r3
+        add     r8,r8
+        mulstep r4,r3
+        add     r8,r8
+        mulstep r4,r3
+        add     r8,r8
+        mulstep r4,r3
+        add     r8,r8
+        mulstep r4,r3
+        add     r8,r8
+        mulstep r4,r3
+umd_m16b:
+        add     r8,r8
+        mulstep r4,r3
+        add     r8,r8
+        mulstep r4,r3
+        add     r8,r8
+        mulstep r4,r3
+        add     r8,r8
+        mulstep r4,r3
+        add     r8,r8
+        mulstep r4,r3
+        add     r8,r8
+        mulstep r4,r3
+        add     r8,r8
+        mulstep r4,r3
+        add     r8,r8
+        mulstep r4,r3
+        mov     pc,r7
+
         # -----------------------------------------------------------------
         #
         # udiv32 
@@ -996,6 +1009,8 @@ __sys:
 
         cmp     r1,r0,K_Sys_EXT         # look for Sys_EXT first - like time critical code
         z.lmov  pc,__Sys_EXT
+        cmp     r1,r0,K_Sys_muldiv      # then muldiv, which fixed-point programs call most (01/12/2026)
+        z.lmov  pc,__Sys_muldiv
         cmp     r1,r0,K_Sys_delay
         z.lmov  pc,__Sys_delay        
         cmp     r1,r0,K_Sys_getvec
@@ -1006,8 +1021,6 @@ __sys:
         z.lmov  pc,__Sys_sawrch
         cmp     r1,r0,K_Sys_sardch
         z.lmov  pc,__Sys_sardch
-        cmp     r1,r0,K_Sys_muldiv
-        z.lmov  pc,__Sys_muldiv
         cmp     r1,r0,K_Sys_cputime    
         z.lmov  pc,__Sys_cputime
         cmp     r1,r0,K_Sys_platform
@@ -1072,38 +1085,6 @@ __sys_rdch:
 __Sys_dummy:      
         RTS     ()                # return via sys function
 
-        # ------------------------------------------------------------
-        # Sys_muldiv()
-        #
-        # Call library muldiv function
-        #
-        # sys( Sys_muldiv, A, B, C, div2pow20 )
-        #
-        # Entry:
-        #       r4 - holds first parameter
-        #       r13- hold return address (to clean up stack in main sys fn)
-        #       Mem[r11+5] points to parameter2 ...
-        #
-        # Exit:
-        #       r1  - quotient
-        #       r2  - remainder
-        # ------------------------------------------------------------
-__Sys_muldiv:
-        PUSH    (r13)
-        PUSH    (r4)        
-        PUSH    (r3)
-        PUSH    (r2)
-        mov     r1,r4             # put parameter A in r1
-        ld      r2,r11,5          # put parameter B in r2
-        ld      r3,r11,6          # put parameter C in r3
-        ld      r4,r11,7          # put div2pow20 parameter in  r4
-        JSR     (__muldiv)        # On return quotient in R1 and Remainder in R2
-        sto     r2,r12,result2    # Need to put second result into global vector variable 'result2'
-        POP     (r2)              # restore original r2 = Accumulator B
-        POP     (r3)              # restore original r3 = Accumulator C
-        POP     (r4)        
-        POP     (r13)
-        RTS     ()                # return via sys function
         # ------------------------------------------------------------
         # Sys_getsysval
         #
