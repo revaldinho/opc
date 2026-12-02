@@ -145,7 +145,7 @@ gbyt_tab:
         # - - +    + +
         # - - -    - +
         #
-        # Entry (from __sys)
+        # Entry (from __sys; bcplcgopc7.b's code at __sysr_muldiv, from __sys_regargs)
         # - A-D in the frame: P!4-P!7 (r11), A in r4 as well
         # - R13 holds return address (to clean up stack in main sys fn)
         #
@@ -171,10 +171,43 @@ gbyt_tab:
         # low word, r6 its high word; umd_m16's link r7, multiplier r8,
         # multiplicand r3, product r4. Then r2:r1 the product, r3 |C|, r4 D.
         # -----------------------------------------------------------------
-__Sys_muldiv:
+__Sys_muldiv:                 # from __sys (the SIAL route's sys())
         PUSH    (r13)
         PUSH    (r3)          # the caller's SIAL C and B
         PUSH    (r2)
+        jsr     r13,r0,umd_core
+        POP     (r2)
+        POP     (r3)
+        POP     (r13)
+        RTS     ()            # return via sys function
+
+        # __sysr_muldiv: sys(Sys_muldiv...) from bcplcgopc7.b's code, straight from __sys_regargs
+        # (02/12/2026): r11 the new P, A and B in r2 and r3, C and D in the frame (P!6, P!7). A and
+        # B go to P!4 and P!5 as umd_core expects; r13 and the register variables r5-r8, which
+        # umd_core changes, are kept in the frame (P!1, P!8-P!11: sys() has at most five
+        # arguments, P!3-P!7), not on the stack through __sys. Then the return of a compiled
+        # function: r11 back to the old P.
+__sysr_muldiv:
+        sto     r13,r11,1
+        sto     r2,r11,4
+        sto     r3,r11,5
+        sto     r5,r11,8
+        sto     r6,r11,9
+        sto     r7,r11,10
+        sto     r8,r11,11
+        mov     r4,r2         # A, as __sys gives it
+        jsr     r13,r0,umd_core
+        ld      r5,r11,8
+        ld      r6,r11,9
+        ld      r7,r11,10
+        ld      r8,r11,11
+        ld      r13,r11,1
+        ld      r11,r11
+        mov     pc,r13
+
+        # umd_core (link r13): the work, with A-D at P!4-P!7 and A in r4; r1 Q, r2 R and result2 R;
+        # r3-r8 changed (r9 and r10 kept)
+umd_core:
         mov     r1,r4         # |A|
         mi.not  r1,r1,-1
         ld      r2,r11,5      # |B|
@@ -238,10 +271,7 @@ umd_sign:                     # the signs, from A, B and C in the frame
         xor     r4,r5         # Sa ^ Sb ^ Sc: the quotient's
         mi.not  r1,r1,-1
         sto     r2,r12,result2
-        POP     (r2)
-        POP     (r3)
-        POP     (r13)
-        RTS     ()            # return via sys function
+        mov     pc,r13
 
         # C = 0: the product divided by 2^16, 2^20 or 2^24, by D
 umd_pow2:
@@ -962,6 +992,8 @@ __sys_regargs:
         z.lmov  pc,__sysr_wrch
         cmp     r1,r0,K_Sys_sardch
         z.lmov  pc,__sysr_rdch
+        cmp     r1,r0,K_Sys_muldiv      # muldiv straight to its own entry (02/12/2026)
+        z.lmov  pc,__sysr_muldiv
         sto     r2,r11,4
         sto     r3,r11,5
         mov     r3,r11                  # __sys makes its frame from r3
