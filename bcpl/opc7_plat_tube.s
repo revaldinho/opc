@@ -9,6 +9,11 @@ __osword_pblk:
 
 __plat_wrch:
         lmov    pc, oswrch           # its RTS returns to the caller
+
+        # __plat_exit: the program's end: the halt that stops the emulator and simulations
+__plat_exit:
+        halt    r0, r0, 0x0999
+        mov     pc, r13
 __plat_rdch:
         lmov    pc, osrdch           # (the Tube ROM's osrdch uses r12 as a temporary)
 

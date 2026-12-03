@@ -267,7 +267,7 @@ def and_const( reg, value):
             code(s)
         code("and %s,r8" % reg)
 
-def print_wrapper( codestart = 0x1000):
+def print_wrapper( codestart = 0x1000, heapstart = 0xF5FF):
     ## OPC6 STACK at F7FF
     ## Allow 512 words of stack = 200h
     stack_setup             = "mov r14,r0,0xF7FF" if cpu_target in("opc6","opc5ls") else "lmov r14,0xFFFFFFFF"
@@ -276,7 +276,19 @@ def print_wrapper( codestart = 0x1000):
     ## memory, but getvec then returns positive addresses as BCPL programs expect (eg a
     ## midpoint (l+r)/2 of two addresses rounds differently if they are negative). lmov
     ## sign extends its 20 bit operand, so the top half is set with movt.
-    initial_free_memory_ptr = "mov r10,r0,0xF5FF" if cpu_target in("opc6","opc5ls") else "lmov r10,0x0EFFF\n        movt r10,r0,0x000F"
+    initial_free_memory_ptr = ("mov r10,r0,0x%04X" % heapstart) if cpu_target in("opc6","opc5ls") else ("lmov r10,0x%06X\n        movt r10,r0,0x%04X" % ( heapstart & 0x0FFFF, (heapstart >> 16) & 0x0FFFF))
+    jump_inst_str = ("mov pc, r0, 0x%04x" % codestart) if cpu_target in ("opc6", "opc5ls") else ("lmov pc, 0x%06x" % codestart)
+    ## OPC7: the start-up's addresses with lmov (20 bits), so that a program can be built for any
+    ## address (--codestart), and the end through the platform's __plat_exit (opc7_syslib.s), which
+    ## halts or returns to a CLI; OPC6 and OPC5LS keep the 16 bit mov and the halt
+    if cpu_target in ("opc6", "opc5ls"):
+        gv_str, frame_str, start_str = ("mov r12,r0,__global_vector  ", "mov r11,r0,__global_vector+0x1000",
+                                        "mov r4,r0,__start           ")
+        exit_str = "halt r0,r0,0x0999           "
+    else:
+        gv_str, frame_str, start_str = ("lmov r12,__global_vector    ", "lmov r11,__global_vector+0x1000  ",
+                                        "lmov r4,__start             ")
+        exit_str = "ljsr r13,__plat_exit        "
     print('''
         ## --------------------------------------------------------------
         ## OPC assembly code generated from SIAL using sial2opc.py
@@ -303,7 +315,7 @@ def print_wrapper( codestart = 0x1000):
         ## Cut off this section for running via the monitor on hardware
         ORG 0x0000
         %s                 # Set stack to grow down from here for monitor
-        mov   pc,r0,0x%04x     # Program start (for use with monitor/copro)  - usu 0x1000 for BBC system
+        %s    # Program start (for use with monitor/copro)  - usu 0x1000 for BBC system
         ## --------------------------------------------------------------
         ORG 0x%04x
         PUSH  (r13)                   # Save all registers for clean return to monitor
@@ -320,15 +332,15 @@ def print_wrapper( codestart = 0x1000):
         PUSH  (r2)
         PUSH  (r1)
         mov r9,r14                          # Snapshot stack pointer in case need of abort
-        mov r12,r0,__global_vector          # Global vector and variable space
-        mov r11,r0,__global_vector+0x1000   # Rest of space for local variables
+        %s        # Global vector and variable space
+        %s  # Rest of space for local variables
         %s                                  # initial free vector memory pointer grows downwards
         mov r3,r11                          # duplicate r11 in r3 because standard subroutine entry will copy r3->r11
-        mov r4,r0,__start                   # similar for r4 which will stack the subroutine entry point on entry
+        %s        # similar for r4 which will stack the subroutine entry point on entry
         jsr r13,r4                          # Call to main BCPL code
 
 __sys_exit:
-        halt r0,r0,0x0999                   # Signal simulator to stop
+        %s        # Signal simulator to stop (OPC7: the platform decides)
         POP    (r1)                         # restore all registers before returning to monitor
         POP    (r2)
         POP    (r3)
@@ -345,7 +357,7 @@ __sys_exit:
         mov pc, r13                         # return to monitor using return address on stack
 
         ## BCPL generated code follows
-    ''' % (stack_setup,codestart, codestart, initial_free_memory_ptr) )
+    ''' % (stack_setup,jump_inst_str,codestart, gv_str, frame_str, initial_free_memory_ptr, start_str, exit_str) )
 
 def process_syslib(syslib):
     # Verbatim print out of the syslib file
@@ -1055,21 +1067,27 @@ if __name__ == "__main__" :
     optimize = False
     noheader = False
     codestart = 0x1000
-
+    heapstart = 0x0000
+    
     try:
-        opts, args = getopt.getopt( sys.argv[1:], "c:f:g:s:a:no567h", ["codestart=","filename=","sialhdr=","syslib=","asm=","noheader", "opt","opc5", "opc5ls","opc6","opc7","help"])
+        opts, args = getopt.getopt( sys.argv[1:], "c:p:f:g:s:a:no567h", ["codestart=","heapstart=","filename=","sialhdr=","syslib=","asm=","noheader", "opt","opc5", "opc5ls","opc6","opc7","help"])
     except getopt.GetoptError:
         showUsageAndExit()
     for opt, arg in opts:
         if ( opt in ("-f", "--filename")):
             filename.append(arg)
-        if ( opt in ("-c", "--codestart")):
+        if ( opt in ("-c", "--codestart", "-p", "--heapstart")):
+            n = 0
             if (arg.lower()).startswith("0x") :
-                codestart = int(arg,16)
+                n = int(arg,16)
             elif (arg.lower()).startswith("0o") :
-                codestart = int(arg,8)
+                n = int(arg,8)
             else:
-                codestart = int(arg,10)
+                n = int(arg,10)
+            if ( opt in ("-c","--codestart")):
+                codestart = n
+            else:
+                heapstart = n
         elif ( opt in ("-g", "--sialhdr")):
             sialhdr = arg
         elif ( opt in ("-s", "--syslib")):
@@ -1095,7 +1113,8 @@ if __name__ == "__main__" :
         if ( f and not os.path.exists(f) ):
             print("Error - cannot open file %s" %f )
             sys.exit(1)
-
+    if heapstart == 0 :
+        heapstart = 0xF5FF if cpu_target in ("opc6","opc5ls") else 0xFEFFF
     read_sial_header( sialhdr )
 
     sialtext = preprocess_sial( filename )
@@ -1104,7 +1123,7 @@ if __name__ == "__main__" :
         sialtext = optimize_sial( sialtext)
 
     if not noheader:
-        print_wrapper( codestart )
+        print_wrapper( codestart, heapstart )
 
     ## Process the SIAL text and create the global vector data
     (global_vector, gv_hightide) = process_sial(sialtext)

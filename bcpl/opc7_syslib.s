@@ -8,9 +8,14 @@
         #   __plat_rdch     read a character into r1, waiting for one
         #   __plat_cputime  r1 := milliseconds since some start (sys(Sys_cputime); Sys_delay waits on it)
         #   __plat_id       r1 := the platform's number (sys(Sys_platform))
+        #   __plat_exit     the program's end, from sial2opc.py's start-up (__sys_exit, also reached by
+        #                   sys(Sys_quit)): halt (simulations, the emulator, a program run by a loader),
+        #                   or return, so that the start-up returns to whatever called the program (a
+        #                   CLI), which gets its registers back as they were (03/12/2026)
         #
         # Each is called with JSR (link r13) and returns with RTS. __plat_wrch may change r1, r2, r12
-        # and the flags; the others r2, r3, r12 and the flags. Everything else is kept.
+        # and the flags; __plat_exit r2-r13 (the start-up restores them) and the flags; the others r2,
+        # r3, r12 and the flags. Everything else is kept.
         # (Split from the Tube's syslib 27/11/2026.)
         #
         # Standard global variables (see libhdr.h) offset from the global pointer
@@ -175,7 +180,7 @@ __Sys_muldiv:                 # from __sys (the SIAL route's sys())
         PUSH    (r13)
         PUSH    (r3)          # the caller's SIAL C and B
         PUSH    (r2)
-        jsr     r13,r0,umd_core
+        ljsr    r13,umd_core
         POP     (r2)
         POP     (r3)
         POP     (r13)
@@ -196,7 +201,7 @@ __sysr_muldiv:
         sto     r7,r11,10
         sto     r8,r11,11
         mov     r4,r2         # A, as __sys gives it
-        jsr     r13,r0,umd_core
+        ljsr    r13,umd_core
         ld      r5,r11,8
         ld      r6,r11,9
         ld      r7,r11,10
@@ -214,15 +219,15 @@ umd_core:
         mi.not  r2,r2,-1
         bperm   r8,r1,0x4410  # Al * Bl
         bperm   r3,r2,0x4410
-        jsr     r7,r0,umd_m16
+        ljsr    r7,umd_m16
         mov     r5,r4         # low word := Al*Bl
         bperm   r8,r1,0x4432  # Ah * Bh
         bperm   r3,r2,0x4432
-        jsr     r7,r0,umd_m16
+        ljsr    r7,umd_m16
         mov     r6,r4         # high word := Ah*Bh
         mov     r8,r3         # Bh * Al
         bperm   r3,r1,0x4410
-        jsr     r7,r0,umd_m16
+        ljsr    r7,umd_m16
         bperm   r8,r4,0x1044  # its low half, << 16, into the low word
         bperm   r4,r4,0x4432  # its high half into the high word, with the carry
         add     r5,r8
@@ -230,7 +235,7 @@ umd_core:
         add     r6,r4
         bperm   r8,r1,0x4432  # Ah * Bl
         bperm   r3,r2,0x4410
-        jsr     r7,r0,umd_m16
+        ljsr    r7,umd_m16
         bperm   r8,r4,0x1044
         bperm   r4,r4,0x4432
         add     r5,r8
@@ -322,10 +327,10 @@ umd_m16:
         z.mov   r4,r0
         z.mov   pc,r7
         bperm   r4,r8,0x4443  # its top byte: Z if zero
-        nz.mov  pc,r0,umd_m16a
+        nz.lmov pc,umd_m16a
         bperm   r8,r8,0x2104  # skip it: r8 << 8
         mov     r4,r0
-        mov     pc,r0,umd_m16b
+        lmov    pc,umd_m16b
 umd_m16a:
         mov     r4,r0
         add     r8,r8
