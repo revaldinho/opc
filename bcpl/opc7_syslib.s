@@ -30,12 +30,11 @@
         # __pbyt,__xpbyt,__gbyt, __xgbyt
         #
         # Routines for getting and putting bytes to support string operations.
-        # Each splits the byte address into word and byte number, then jumps
-        # through a table on the byte number (no compare chain).
-        # Uses r5,r6 temporary variables as workspace but preserves all other
-        # registers, setting r1 to new data with get byte instructions. Maybe
-        # no need strictly to preserve SIAL accumulator C (r3) but this is
-        # preserved now anyway.
+        # Each splits the byte address into word and byte number; bext and bdep
+        # (05/12/2026) take the byte number's bottom two bits from a register.
+        # Uses r4-r7 as workspace but preserves all other registers, setting r1
+        # to new data with get byte instructions. Maybe no need strictly to
+        # preserve SIAL accumulator C (r3) but this is preserved now anyway.
         #
         # Entry:
         #       r1    SIAL reg A
@@ -45,88 +44,50 @@
         #       r14   is global stack pointer
         # Exit
         #       r4,5,6,7  used as workspace registers and trashed
-        #       r1    SIAL reg A holds 16 bit result for reads else preserved
+        #       r1    SIAL reg A holds the byte for reads else preserved
         #       r2    SIAL reg B preserved
-        #       r3    SIAL reg C trashed
+        #       r3    SIAL reg C preserved
         #       all other registers preserved (inc. r2)
         # --------------------------------------------------------------
 __pbyt:                            # pbyt   b % a := c
         asr     r6,r1              # word offset into r6
-        mov     r7,r1              # byte offset into r7
         asr     r6,r6
-        and     r7,r0,0x03         # byte number 0-3
         add     r6,r2              # add word offset to base pointer
-        add     r7,r7
-        add     r7,r7              # x4: the table entries are 4 words
-        add     r7,pc,pbyt_tab - PC
-        ld      r5,r6              # read word
-        mov     pc,r7              # jump to the entry for the byte
+        mov     r4,r1
+        mov     r7,r1
+        mov     pc,pc,pbyt_put - PC
 
 __xpbyt:                           # xpbyt  a % b := c
-        asr     r6,r2              # word offset into r6
-        mov     r7,r2              # byte offset into r7
+        asr     r6,r2
         asr     r6,r6
-        and     r7,r0,0x03
-        add     r6,r1              # add word offset to base pointer
-        add     r7,r7
-        add     r7,r7
-        add     r7,pc,pbyt_tab - PC
-        ld      r5,r6
-        mov     pc,r7
-
-        # Jump table on the byte number, 4 words an entry: put the bottom byte of
-        # C into the byte's place in r4, clear that byte of the word, merge
-pbyt_tab:
-        bperm   r4,r3,0x4440       # byte 0
-        bperm   r5,r5,0x3214
-        or      r5,r4
-        mov     pc,pc,finish_pbyt - PC
-        bperm   r4,r3,0x4404       # byte 1
-        bperm   r5,r5,0x3240
-        or      r5,r4
-        mov     pc,pc,finish_pbyt - PC
-        bperm   r4,r3,0x4044       # byte 2
-        bperm   r5,r5,0x3410
-        or      r5,r4
-        mov     pc,pc,finish_pbyt - PC
-        bperm   r4,r3,0x0444       # byte 3
-        bperm   r5,r5,0x4210
-        or      r5,r4
-finish_pbyt:
+        add     r6,r1
+        mov     r4,r2
+        mov     r7,r2
+pbyt_put:
+        bdep    r4,r0,255          # the byte's mask
+        bdep    r7,r3              # C's bottom byte in its place
+        not     r4,r4
+        ld      r5,r6              # read word
+        and     r5,r4
+        or      r5,r7
         sto     r5,r6              # write back to memory
         RTS     ()
 
 __gbyt:                            # gbyt  a:= b % a
         asr     r6,r1              # word offset into r6
-        mov     r7,r1              # byte offset into r7
         asr     r6,r6
-        and     r7,r0,0x03         # byte number 0-3
         add     r6,r2              # add word offset to base pointer
-        add     r7,r7              # x2: the table entries are 2 words
-        add     r7,pc,gbyt_tab - PC
-        ld      r5,r6              # read word
-        mov     pc,r7              # jump to the entry for the byte
+        ld      r6,r6              # read word
+        bext    r1,r6              # byte r1&3 of it
+        RTS     ()
 
 __xgbyt:                           # xgbyt a:= a % b
         asr     r6,r2
-        mov     r7,r2
         asr     r6,r6
-        and     r7,r0,0x03
         add     r6,r1
-        add     r7,r7
-        add     r7,pc,gbyt_tab - PC
-        ld      r5,r6
-        mov     pc,r7
-
-        # Jump table on the byte number, 2 words an entry: the byte, others zero
-gbyt_tab:
-        bperm   r1,r5,0x4440       # byte 0
-        RTS     ()
-        bperm   r1,r5,0x4441       # byte 1
-        RTS     ()
-        bperm   r1,r5,0x4442       # byte 2
-        RTS     ()
-        bperm   r1,r5,0x4443       # byte 3
+        ld      r6,r6
+        mov     r1,r2
+        bext    r1,r6
         RTS     ()
 
         # -----------------------------------------------------------------
@@ -629,7 +590,7 @@ mul_8:
         #   __mul4   r1 := r2 * r1          uses r2-r4
         #   __div4   r1 := r2 / r1          uses r2-r4
         #   __mod4   r1 := r2 MOD r1        uses r2-r4
-        #   __gbyt4  r1 := r2 % r1          uses r3, r4
+        #   __gbyt4  r1 := r2 % r1          uses r3
         #   __pbyt4  r2 % r1 := r3          uses r1-r4
         # -----------------------------------------------------------------
 __mul4:                        # as __mul: P r1, b r2, M r3, uses r4
@@ -830,53 +791,26 @@ mod4_e:
         POP     (r13)
         RTS     ()
 
-__gbyt4:
+__gbyt4:                       # with bext (05/12/2026): byte r1&3 of the word
         asr     r3,r1          # word offset
         asr     r3,r3
         add     r3,r2
-        ld      r4,r3          # the word
-        and     r1,r0,0x03     # byte number 0-3
-        add     r1,r1          # x2: the table entries are 2 words
-        add     r1,pc,gbyt4_tab - PC
-        mov     pc,r1
-gbyt4_tab:
-        bperm   r1,r4,0x4440   # byte 0
-        RTS     ()
-        bperm   r1,r4,0x4441   # byte 1
-        RTS     ()
-        bperm   r1,r4,0x4442   # byte 2
-        RTS     ()
-        bperm   r1,r4,0x4443   # byte 3
+        ld      r3,r3          # the word
+        bext    r1,r3
         RTS     ()
 
-__pbyt4:
+__pbyt4:                       # with bdep (05/12/2026)
         asr     r4,r1          # word offset
         asr     r4,r4
         add     r2,r4          # the word's address
-        and     r1,r0,0x03     # byte number 0-3
-        add     r1,r1
-        add     r1,r1          # x4: the table entries are 4 words
-        add     r1,pc,pbyt4_tab - PC
-        ld      r4,r2          # the word
-        mov     pc,r1
-pbyt4_tab:
-        bperm   r3,r3,0x4440   # byte 0
-        bperm   r4,r4,0x3214
-        or      r4,r3
-        mov     pc,pc,pbyt4_fin - PC
-        bperm   r3,r3,0x4404   # byte 1
-        bperm   r4,r4,0x3240
-        or      r4,r3
-        mov     pc,pc,pbyt4_fin - PC
-        bperm   r3,r3,0x4044   # byte 2
-        bperm   r4,r4,0x3410
-        or      r4,r3
-        mov     pc,pc,pbyt4_fin - PC
-        bperm   r3,r3,0x0444   # byte 3
-        bperm   r4,r4,0x4210
-        or      r4,r3
-pbyt4_fin:
-        sto     r4,r2
+        mov     r4,r1
+        bdep    r4,r0,255      # the byte's mask
+        bdep    r1,r3          # the new byte in its place
+        not     r4,r4
+        ld      r3,r2          # the word
+        and     r3,r4
+        or      r3,r1
+        sto     r3,r2
         RTS     ()
 
         # -----------------------------------------------------------------

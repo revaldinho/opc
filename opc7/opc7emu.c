@@ -28,13 +28,13 @@
 #include <stdint.h>
 
 enum { MOV, MOVT, XOR, AND, OR, NOT, CMP, SUB, ADD, BPERM, ROR, LSR, JSR, ASR,
-       ROL, MULSTEP, HALT, RTI, PUTPSR, GETPSR, S14, S15, SCMP, DIVSTEP, OUT, IN, STO,
+       ROL, MULSTEP, HALT, RTI, PUTPSR, GETPSR, BEXT, BDEP, SCMP, DIVSTEP, OUT, IN, STO,
        LD, LJSR, LMOV, LSTO, LLD };
 
 static const char *mnemonics[32] = {
     "mov", "movt", "xor", "and", "or", "not", "cmp", "sub", "add", "bperm",
     "ror", "lsr", "jsr", "asr", "rol", "mulstep", "halt", "rti", "putpsr",
-    "getpsr", "s14", "s15", "scmp", "divstep", "out", "in", "sto", "ld", "ljsr",
+    "getpsr", "bext", "bdep", "scmp", "divstep", "out", "in", "sto", "ld", "ljsr",
     "lmov", "lsto", "lld" };
 static const char *pred_str[8] = { "", "0.", "z.", "nz.", "c.", "nc.", "mi.", "pl." };
 
@@ -335,6 +335,12 @@ int main(int argc, char **argv) {
             else        { c = 0; regfile[dest] = t & 0xFFFFFFFF; }
             break;
         }
+        case BEXT:                              /* rd := byte rd&3 of op (bits 7:0 byte 0), the rest 0 (added 05/12/2026) */
+            regfile[dest] = (ea_ed >> (8 * (regfile[dest] & 3))) & 0xFF;
+            break;
+        case BDEP:                              /* rd := op's bits 7:0 put in byte rd&3, the rest 0 */
+            regfile[dest] = ((ea_ed & 0xFF) << (8 * (regfile[dest] & 3))) & 0xFFFFFFFF;
+            break;
         case NOT:  regfile[dest] = (~ea_ed) & 0xFFFFFFFF; break;
         case MOVT: regfile[dest] = ((ea_ed << 16) & 0xFFFF0000) | (regfile[dest] & 0x0FFFF); break;
         case MOV: case LMOV: case LD: case IN: case LLD:
@@ -387,7 +393,7 @@ int main(int argc, char **argv) {
             iomem[ea_ed & 0xFFFF] = regfile[dest];
             print_memory_access("OUT", ea_ed, regfile[dest]);
             break;
-        default:                                /* s14 s15: no operation */
+        default:
             break;
         }
 

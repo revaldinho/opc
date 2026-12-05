@@ -90,6 +90,7 @@ Notes:
   * GETPSR ignores its immediate field: it reads the PSR as it is
   * add rd,rd can be used to synthesize an arithmetic shift left (asl) instruction
   * MULSTEP and DIVSTEP do one bit each of a software multiply or divide: see Multiply and Divide Steps below
+  * BEXT and BDEP extract and deposit a byte chosen by a register: see Byte Extract and Deposit below
 
 Multiply and Divide Steps
 -------------------------
@@ -174,6 +175,41 @@ of the appropriate control word nybble. Again, with some examples
     BPERM rd,rs,0x4444  Zeroes all bytes in the destination 
     BPERM rd,rs,0x4441  Zeroes the upper 3 bytes of the destination and 
                         moves byte 1 from the source reg into byte zero
+
+Byte Extract and Deposit
+------------------------
+
+BPERM's control is in the instruction. For a byte whose number is only known at run time (a string's characters,
+packed four to a word), two instructions take the byte number from the destination register instead, its bottom two
+bits (bytes are numbered as for BPERM: byte 0 is bits 7-0):
+
+  | #  | Opcode | Mnemonic                | EA/ED Calc     | Function                                                         |
+  |----|--------|-------------------------|----------------|------------------------------------------------------------------|
+  | 20 | 10100  | [p.]bext rd,rs,imm      | EAD = rs + imm | rd <- byte rd[1:0] of EAD, in bits 7-0; the other bits 0          |
+  | 21 | 10101  | [p.]bdep rd,rs,imm      | EAD = rs + imm | rd <- EAD[7:0] in byte rd[1:0]; the other bits 0                  |
+
+Both set the zero and sign flags from the result and leave carry and overflow alone. With a byte address b (a word
+address times 4 plus the byte number), reading the byte (r1 := byte b of memory, b in r1):
+
+        asr     r3, r1              # the word address: b / 4
+        asr     r3, r3
+        ld      r3, r3              # the word
+        bext    r1, r3              # byte b & 3 of it
+
+and writing the byte in r3 (r1 = b again):
+
+        asr     r4, r1
+        asr     r4, r4              # the word address
+        mov     r2, r1
+        bdep    r2, r0, 255         # a mask of the byte's place
+        bdep    r1, r3              # the new byte in its place
+        not     r2, r2
+        ld      r3, r4
+        and     r3, r2              # the word without the old byte
+        or      r3, r1              # and with the new
+        sto     r3, r4
+
+(Added 05/12/2026, in opcodes 0x14 and 0x15, which were unused.)
 							  
 Interrupts
 ----------
