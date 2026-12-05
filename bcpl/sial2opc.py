@@ -984,6 +984,32 @@ def process_sial(sialtext):
                 n = getnum(fields[2], True)
                 code("%s:" % fields[1],line)
                 code("WORD 0x%08X" %  (n & 0xFFFFFFFF))
+            elif opcode in (sialop['f_gbyt'], sialop['f_xgbyt']) and cpu_target == "opc7":
+                # a := b % a (gbyt), a := a % b (xgbyt): inline with bext (05/12/2026), which
+                # takes the byte number from its destination's bottom two bits; r6 used
+                (base, idx) = ("r2", "r1") if opcode == sialop['f_gbyt'] else ("r1", "r2")
+                code("asr r6,%s" % idx, line)      # the word offset (the byte number may be negative)
+                code("asr r6,r6")
+                code("add r6,%s" % base)
+                code("ld r6,r6")
+                if idx != "r1":
+                    code("mov r1,%s" % idx)
+                code("bext r1,r6")                 # byte r1&3 of the word
+            elif opcode in (sialop['f_pbyt'], sialop['f_xpbyt']) and cpu_target == "opc7":
+                # b % a := c (pbyt), a % b := c (xpbyt): inline with bdep; r4-r7 used, r1-r3 kept
+                (base, idx) = ("r2", "r1") if opcode == sialop['f_pbyt'] else ("r1", "r2")
+                code("asr r6,%s" % idx, line)
+                code("asr r6,r6")
+                code("add r6,%s" % base)           # the word's address
+                code("mov r4,%s" % idx)
+                code("bdep r4,r0,255")             # the byte's mask
+                code("mov r7,%s" % idx)
+                code("bdep r7,r3")                 # C's bottom byte in its place
+                code("not r4,r4")
+                code("ld r5,r6")
+                code("and r5,r4")
+                code("or r5,r7")
+                code("sto r5,r6")
             elif opcode == sialop['f_gbyt']:      #   gbyt                   a := b % a
                 code( "jsr r13,r0,__gbyt", line )
             elif opcode == sialop['f_xgbyt']:     #   xgbyt                  a := a % b
